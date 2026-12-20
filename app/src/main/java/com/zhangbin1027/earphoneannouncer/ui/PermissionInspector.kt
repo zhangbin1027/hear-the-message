@@ -19,7 +19,7 @@ data class PermissionSnapshot(
     val batteryUnrestricted: Boolean,
 )
 
-enum class PermissionAction { NOTIFICATION_LISTENER, NOTIFICATIONS, BATTERY, AUTOSTART }
+enum class PermissionAction { NOTIFICATION_LISTENER, NOTIFICATIONS, BATTERY, AUTOSTART, APP_DETAILS }
 
 object PermissionInspector {
     fun read(context: Context): PermissionSnapshot {
@@ -86,6 +86,15 @@ object PermissionInspector {
             if (startSafely(context, Intent().setComponent(component))) return
         }
         startSafely(context, appDetailsIntent(context), fallback = Intent(Settings.ACTION_SETTINGS))
+    }
+
+    /** Fallback entry for every guide card: open this app's system details page. */
+    fun openAppDetailsSettings(context: Context) {
+        startSafely(
+            context = context,
+            intent = appDetailsIntent(context),
+            fallback = Intent(Settings.ACTION_SETTINGS),
+        )
     }
 
     private fun appDetailsIntent(context: Context): Intent =
