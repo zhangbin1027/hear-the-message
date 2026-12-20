@@ -39,30 +39,36 @@ class AnnouncementSettingsRepository(context: Context) {
         )
     }
 
-    suspend fun setEnabled(value: Boolean) = edit { it[Keys.ENABLED] = value }
-
-    suspend fun setSpeechRate(value: Float) = edit {
-        it[Keys.SPEECH_RATE] = AnnouncementSettingsPolicy.sanitizeSpeechRate(value)
+    suspend fun setEnabled(value: Boolean) {
+        appContext.announcementSettingsDataStore.edit { this[Keys.ENABLED] = value }
     }
 
-    suspend fun setCooldownMs(value: Long) = edit {
-        it[Keys.COOLDOWN_MS] = AnnouncementSettingsPolicy.sanitizeCooldownMs(value)
+    suspend fun setSpeechRate(value: Float) {
+        appContext.announcementSettingsDataStore.edit {
+            this[Keys.SPEECH_RATE] = AnnouncementSettingsPolicy.sanitizeSpeechRate(value)
+        }
     }
 
-    suspend fun setQuietEnabled(value: Boolean) = edit { it[Keys.QUIET_ENABLED] = value }
-
-    suspend fun setQuietStartMinute(value: Int) = edit {
-        it[Keys.QUIET_START] = AnnouncementSettingsPolicy.sanitizeMinute(value)
+    suspend fun setCooldownMs(value: Long) {
+        appContext.announcementSettingsDataStore.edit {
+            this[Keys.COOLDOWN_MS] = AnnouncementSettingsPolicy.sanitizeCooldownMs(value)
+        }
     }
 
-    suspend fun setQuietEndMinute(value: Int) = edit {
-        it[Keys.QUIET_END] = AnnouncementSettingsPolicy.sanitizeMinute(value)
+    suspend fun setQuietEnabled(value: Boolean) {
+        appContext.announcementSettingsDataStore.edit { this[Keys.QUIET_ENABLED] = value }
     }
 
-    private suspend fun edit(
-        block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit,
-    ) {
-        appContext.announcementSettingsDataStore.edit { block(this) }
+    suspend fun setQuietStartMinute(value: Int) {
+        appContext.announcementSettingsDataStore.edit {
+            this[Keys.QUIET_START] = AnnouncementSettingsPolicy.sanitizeMinute(value)
+        }
+    }
+
+    suspend fun setQuietEndMinute(value: Int) {
+        appContext.announcementSettingsDataStore.edit {
+            this[Keys.QUIET_END] = AnnouncementSettingsPolicy.sanitizeMinute(value)
+        }
     }
 
     private object Keys {

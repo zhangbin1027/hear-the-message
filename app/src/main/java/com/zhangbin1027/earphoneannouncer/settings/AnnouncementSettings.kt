@@ -4,9 +4,9 @@ import com.zhangbin1027.earphoneannouncer.announcement.QuietHours
 
 /** Persistable user settings; notification text is intentionally absent. */
 data class AnnouncementSettings(
-    val enabled: Boolean = DEFAULT_ENABLED,
-    val speechRate: Float = DEFAULT_SPEECH_RATE,
-    val cooldownMs: Long = DEFAULT_COOLDOWN_MS,
+    val enabled: Boolean = AnnouncementSettingsPolicy.DEFAULT_ENABLED,
+    val speechRate: Float = AnnouncementSettingsPolicy.DEFAULT_SPEECH_RATE,
+    val cooldownMs: Long = AnnouncementSettingsPolicy.DEFAULT_COOLDOWN_MS,
     val quietHours: QuietHours = QuietHours(),
 )
 
