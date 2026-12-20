@@ -7,6 +7,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import com.zhangbin1027.earphoneannouncer.R
@@ -16,11 +17,16 @@ class AnnouncementForegroundService : Service() {
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
-        startForeground(
-            NOTIFICATION_ID,
-            buildNotification(),
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
-        )
+        val notification = buildNotification()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
+            )
+        } else {
+            startForeground(NOTIFICATION_ID, notification, 0)
+        }
         AnnouncementRuntime.acquire(this)
     }
 
@@ -67,7 +73,11 @@ class AnnouncementForegroundService : Service() {
 
         fun start(context: Context) {
             val intent = Intent(context, AnnouncementForegroundService::class.java)
-            androidx.core.content.ContextCompat.startForegroundService(context, intent)
+            try {
+                androidx.core.content.ContextCompat.startForegroundService(context, intent)
+            } catch (_: IllegalStateException) {
+                // Android may reject background FGS starts; the notification listener can still rebind.
+            }
         }
     }
 }
