@@ -103,7 +103,7 @@ internal fun DiagnosticsScreen(onBack: () -> Unit) {
                         color = GlassPalette.Ink,
                     )
                     Text(
-                        text = "耳机播报 $APP_VERSION_NAME · 仅本机显示 · 不记录通知正文",
+                        text = "听见消息 $APP_VERSION_NAME · 仅本机显示 · 不记录通知正文",
                         fontSize = 12.sp,
                         color = GlassPalette.SecondaryText,
                     )
