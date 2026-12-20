@@ -37,7 +37,7 @@ fun permissionGuideItems(snapshot: PermissionSnapshot): List<PermissionGuideItem
         statusLabel = if (snapshot.listenerEnabled) "已开启" else "待开启",
         steps = listOf(
             "打开「设置」→「应用」→「特殊访问权限」→「通知使用权」。",
-            "在列表中找到「耳机播报」，打开右侧开关。",
+            "在列表中找到「听见消息」，打开右侧开关。",
             "弹出系统提示时点「允许」，返回本应用后状态会自动刷新。",
         ),
         pathUncertain = false,
@@ -51,9 +51,9 @@ fun permissionGuideItems(snapshot: PermissionSnapshot): List<PermissionGuideItem
         manual = false,
         statusLabel = if (snapshot.notificationsEnabled) "已开启" else "待开启",
         steps = listOf(
-            "打开「设置」→「通知和状态栏」→「应用通知」→「耳机播报」。",
+            "打开「设置」→「通知和状态栏」→「应用通知」→「听见消息」。",
             "打开「允许通知」开关；若系统拦截了运行时授权，点本页「去开启」后选择「允许」。",
-            "若找不到应用通知入口：设置 →「应用」→「应用管理」→「耳机播报」→「通知管理」。",
+            "若找不到应用通知入口：设置 →「应用」→「应用管理」→「听见消息」→「通知管理」。",
         ),
         pathUncertain = false,
         fallbackHint = null,
@@ -67,7 +67,7 @@ fun permissionGuideItems(snapshot: PermissionSnapshot): List<PermissionGuideItem
         statusLabel = if (snapshot.batteryUnrestricted) "已开启" else "待开启",
         steps = listOf(
             "打开「设置」→「应用」→「特殊访问权限」→「电池优化」。",
-            "点顶部筛选切到「所有应用」，找到「耳机播报」。",
+            "点顶部筛选切到「所有应用」，找到「听见消息」。",
             "选择「不限制」（部分版本显示为「允许后台活动」）。",
         ),
         pathUncertain = true,
@@ -82,7 +82,7 @@ fun permissionGuideItems(snapshot: PermissionSnapshot): List<PermissionGuideItem
         statusLabel = "需手动确认",
         steps = listOf(
             "打开「设置」→「应用」→「应用启动管理」。",
-            "找到「耳机播报」，关闭「自动管理」。",
+            "找到「听见消息」，关闭「自动管理」。",
             "在弹出的手动管理中，打开「允许自启动」「允许关联启动」「允许后台活动」。",
             "回到本应用权限页，确认「后台冻结自检」说明中的锁屏测试能正常播报。",
         ),
@@ -104,7 +104,7 @@ val backgroundFreezeCheck: BackgroundFreezeCheck = BackgroundFreezeCheck(
     description = "MagicOS 锁屏后可能暂停或冻结后台进程，导致消息迟到、解锁也不播、打开 App 才补播。请手动确认以下项目：",
     steps = listOf(
         "确认已手动开启「应用启动管理」中的「允许自启动」「允许关联启动」「允许后台活动」（关闭自动管理）。",
-        "确认电池优化为「不限制」；若系统有最近任务锁定，请把「耳机播报」加锁。",
+        "确认电池优化为「不限制」；若系统有最近任务锁定，请把「听见消息」加锁。",
         "锁屏后用另一台设备给本机微信发一条消息，戴耳机等待约 10 秒；再解锁看是否补播。",
         "打开「设置 → 诊断信息（本地）」，点「复制全部日志」：查看监听重连、TTS 重建、通知到达→播报 delayMs 等事件。",
         "若日志出现监听断开/重连或保活服务停止，说明系统仍在冻结/回收，请重新核对前两项。",

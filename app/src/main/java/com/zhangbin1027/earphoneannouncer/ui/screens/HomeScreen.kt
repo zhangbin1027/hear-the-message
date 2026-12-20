@@ -105,7 +105,7 @@ internal fun HomeScreen(
         item(key = "home-header") {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = "耳机播报",
+                    text = "听见消息",
                     fontSize = 30.sp,
                     fontWeight = FontWeight.Bold,
                     color = GlassPalette.Ink,

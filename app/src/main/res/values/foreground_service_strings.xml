@@ -1,6 +1,6 @@
 <resources>
-    <string name="foreground_channel_name">耳机播报服务</string>
-    <string name="foreground_channel_description">保持耳机通知播报服务运行</string>
-    <string name="foreground_notification_title">耳机通知播报已开启</string>
+    <string name="foreground_channel_name">听见消息播报服务</string>
+    <string name="foreground_channel_description">保持听见消息后台运行，耳机连接时播报通知</string>
+    <string name="foreground_notification_title">听见消息已开启</string>
     <string name="foreground_notification_text">正在等待耳机通知</string>
 </resources>
