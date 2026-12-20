@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.media.ToneGenerator
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -36,6 +37,8 @@ class TtsSpeechEngine(
     private companion object {
         const val MIN_SPEECH_RATE = 0.5f
         const val MAX_SPEECH_RATE = 2.0f
+        const val CHIME_VOLUME = 80
+        const val CHIME_DURATION_MS = 150
     }
 
     private data class QueuedSpeech(
@@ -67,6 +70,7 @@ class TtsSpeechEngine(
     ).setOnAudioFocusChangeListener(audioFocusListener).build()
 
     private var textToSpeech: TextToSpeech? = null
+    private var toneGenerator: ToneGenerator? = null
     private var initialized = false
     private var chineseLanguageAvailable = false
     private var enabled = false
@@ -140,6 +144,23 @@ class TtsSpeechEngine(
     ) {
         mainHandler.post {
             onResult(enqueueOnMain(request, nowMs))
+        }
+    }
+
+    /**
+     * SOUND_ONLY mode: a short locally generated tone, no TTS utterance and no notification text.
+     * The callback runs on main only after the tone has actually started.
+     */
+    fun playChime(onStarted: () -> Unit = {}) {
+        mainHandler.post {
+            if (!enabled || earphoneState.value == EarphoneConnection.NONE) return@post
+            val generator = toneGenerator ?: runCatching {
+                ToneGenerator(AudioManager.STREAM_MUSIC, CHIME_VOLUME)
+            }.getOrNull()?.also { toneGenerator = it } ?: return@post
+            val started = runCatching {
+                generator.startTone(ToneGenerator.TONE_PROP_BEEP, CHIME_DURATION_MS)
+            }.getOrDefault(false)
+            if (started) onStarted()
         }
     }
 
@@ -255,6 +276,8 @@ class TtsSpeechEngine(
             stopAndClear()
             textToSpeech?.shutdown()
             textToSpeech = null
+            toneGenerator?.release()
+            toneGenerator = null
             initialized = false
             chineseLanguageAvailable = false
         }

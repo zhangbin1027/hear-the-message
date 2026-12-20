@@ -6,10 +6,22 @@ import org.junit.Test
 
 class NotificationPackageFilterTest {
     @Test
-    fun defaultsToWechat() {
+    fun blocksEveryPackageUntilFirstSettingsSnapshot() {
         val filter = NotificationPackageFilter()
 
-        assertTrue(filter.isSelected(NotificationParser.WECHAT_PACKAGE))
+        assertFalse(filter.hasReceivedFirstSnapshot())
+        assertFalse(filter.isSelected(NotificationParser.WECHAT_PACKAGE))
+        assertTrue(filter.selectedPackages().isEmpty())
+    }
+
+    @Test
+    fun userDeselectedWechat_isNotReintroducedByDefault() {
+        val filter = NotificationPackageFilter()
+        filter.updateSelectedPackages(setOf("com.example.app"))
+
+        assertTrue(filter.hasReceivedFirstSnapshot())
+        assertFalse(filter.isSelected(NotificationParser.WECHAT_PACKAGE))
+        assertTrue(filter.isSelected("com.example.app"))
     }
 
     @Test
