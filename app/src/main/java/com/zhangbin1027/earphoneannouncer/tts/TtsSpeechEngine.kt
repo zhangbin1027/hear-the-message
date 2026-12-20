@@ -50,6 +50,18 @@ class TtsSpeechEngine(
     private var activeUtteranceId: String? = null
     private var stateJob: Job
 
+    private val progressListener = object : UtteranceProgressListener() {
+        override fun onStart(utteranceId: String) = Unit
+
+        override fun onDone(utteranceId: String) {
+            finishUtterance(utteranceId)
+        }
+
+        override fun onError(utteranceId: String) {
+            finishUtterance(utteranceId)
+        }
+    }
+
     init {
         textToSpeech = TextToSpeech(appContext) { status ->
             if (status == TextToSpeech.SUCCESS) initializeChineseVoice()
@@ -134,18 +146,6 @@ class TtsSpeechEngine(
         activeUtteranceId = null
         audioManager.abandonAudioFocusRequest(audioFocusRequest)
         if (earphoneState.value != EarphoneConnection.NONE) drainQueue()
-    }
-
-    private val progressListener = object : UtteranceProgressListener() {
-        override fun onStart(utteranceId: String) = Unit
-
-        override fun onDone(utteranceId: String) {
-            finishUtterance(utteranceId)
-        }
-
-        override fun onError(utteranceId: String) {
-            finishUtterance(utteranceId)
-        }
     }
 
     override fun close() {
