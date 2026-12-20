@@ -2,11 +2,14 @@ package com.zhangbin1027.earphoneannouncer.announcement
 
 import android.os.SystemClock
 import com.zhangbin1027.earphoneannouncer.audio.EarphoneConnection
+import com.zhangbin1027.earphoneannouncer.diagnostics.AnnouncementDiagnostics
+import com.zhangbin1027.earphoneannouncer.diagnostics.toDiagnosticCode
 import com.zhangbin1027.earphoneannouncer.notification.ParsedNotification
 import com.zhangbin1027.earphoneannouncer.settings.AnnouncementSettings
 import com.zhangbin1027.earphoneannouncer.settings.AnnouncementSettingsPolicy
 import com.zhangbin1027.earphoneannouncer.settings.AppAnnouncementMode
 import com.zhangbin1027.earphoneannouncer.settings.AppAnnouncementSettings
+import com.zhangbin1027.earphoneannouncer.tts.SpeechAdmission
 import com.zhangbin1027.earphoneannouncer.tts.TtsSpeechEngine
 import kotlinx.coroutines.flow.StateFlow
 import java.io.Closeable
@@ -72,12 +75,25 @@ class AnnouncementCoordinator(
             mode = appModes[notification.packageName] ?: AppAnnouncementMode.SOURCE_ONLY,
         )
         when (decision) {
-            is AnnouncementDecision.Speak -> ttsEngine.enqueue(decision.request, timestamp)
-            is AnnouncementDecision.Chime -> ttsEngine.playChime {
-                // A chime counts as a spoken event, so the same-sender cooldown still applies.
-                recordSpeechStarted(decision.sender, timestamp)
+            is AnnouncementDecision.Speak -> ttsEngine.enqueue(decision.request, timestamp) { admission ->
+                val detail = if (admission == SpeechAdmission.ACCEPT) {
+                    notification.packageName
+                } else {
+                    "${notification.packageName} admission=$admission"
+                }
+                AnnouncementDiagnostics.record(admission.toDiagnosticCode(), detail)
             }
-            is AnnouncementDecision.Skip -> Unit
+            is AnnouncementDecision.Chime -> ttsEngine.playChime(
+                onStarted = {
+                    // A chime counts as a spoken event, so the same-sender cooldown still applies.
+                    recordSpeechStarted(decision.sender, timestamp)
+                },
+                onResult = { started -> AnnouncementDiagnostics.setLastChimeResult(started) },
+            )
+            is AnnouncementDecision.Skip -> AnnouncementDiagnostics.record(
+                decision.reason.toDiagnosticCode(),
+                notification.packageName,
+            )
         }
     }
 

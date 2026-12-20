@@ -13,6 +13,9 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import androidx.annotation.MainThread
 import com.zhangbin1027.earphoneannouncer.audio.EarphoneConnection
+import com.zhangbin1027.earphoneannouncer.diagnostics.AnnouncementDiagnostics
+import com.zhangbin1027.earphoneannouncer.diagnostics.DiagnosticCode
+import com.zhangbin1027.earphoneannouncer.util.RetryBackoff
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -39,6 +42,10 @@ class TtsSpeechEngine(
         const val MAX_SPEECH_RATE = 2.0f
         const val CHIME_VOLUME = 80
         const val CHIME_DURATION_MS = 150
+        const val DRAIN_RETRY_MS = 1_500L
+        const val TTS_INIT_TIMEOUT_MS = 10_000L
+        const val TTS_RETRY_BASE_MS = 2_000L
+        const val TTS_RETRY_MAX_MS = 30_000L
     }
 
     private data class QueuedSpeech(
@@ -51,6 +58,10 @@ class TtsSpeechEngine(
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val pending = ArrayDeque<QueuedSpeech>()
     private val lastSpokenAtMs = mutableMapOf<String, Long>()
+    private val ttsAudioAttributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_MEDIA)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+        .build()
     private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { change ->
         mainHandler.post {
             if (change == AudioManager.AUDIOFOCUS_LOSS ||
@@ -62,12 +73,9 @@ class TtsSpeechEngine(
     }
     private val audioFocusRequest = AudioFocusRequest.Builder(
         AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK,
-    ).setAudioAttributes(
-        AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_MEDIA)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-            .build(),
-    ).setOnAudioFocusChangeListener(audioFocusListener).build()
+    ).setAudioAttributes(ttsAudioAttributes)
+        .setOnAudioFocusChangeListener(audioFocusListener)
+        .build()
 
     private var textToSpeech: TextToSpeech? = null
     private var toneGenerator: ToneGenerator? = null
@@ -77,27 +85,66 @@ class TtsSpeechEngine(
     private var speechRate = 1.0f
     private var cooldownMs = DEFAULT_SAME_SENDER_COOLDOWN_MS
     private var activeUtteranceId: String? = null
+    private var closed = false
+    private var ttsInitAttempt = 0
+    private var ttsInitPending = false
+    private var ttsRetryScheduled = false
+    private var drainRetryScheduled = false
     private var stateJob: Job
 
     private val progressListener = object : UtteranceProgressListener() {
-        override fun onStart(utteranceId: String) = Unit
-
-        override fun onDone(utteranceId: String) {
-            mainHandler.post { finishUtterance(utteranceId) }
+        override fun onStart(utteranceId: String) {
+            mainHandler.post {
+                AnnouncementDiagnostics.setLastUtteranceStage("started")
+                AnnouncementDiagnostics.record(DiagnosticCode.TTS_UTTERANCE_STARTED)
+            }
         }
 
+        override fun onDone(utteranceId: String) {
+            mainHandler.post {
+                AnnouncementDiagnostics.setLastUtteranceStage("done")
+                AnnouncementDiagnostics.record(DiagnosticCode.TTS_UTTERANCE_DONE)
+                finishUtterance(utteranceId)
+            }
+        }
+
+        @Deprecated("Deprecated in Java")
         override fun onError(utteranceId: String) {
-            mainHandler.post { finishUtterance(utteranceId) }
+            onError(utteranceId, TextToSpeech.ERROR)
+        }
+
+        override fun onError(utteranceId: String, errorCode: Int) {
+            mainHandler.post {
+                AnnouncementDiagnostics.setLastUtteranceStage("error:$errorCode")
+                AnnouncementDiagnostics.record(
+                    DiagnosticCode.TTS_UTTERANCE_ERROR,
+                    "error=$errorCode",
+                )
+                finishUtterance(utteranceId)
+            }
         }
     }
 
+    private val ttsInitTimeoutRunnable = Runnable {
+        if (closed || !ttsInitPending) return@Runnable
+        ttsInitPending = false
+        handleTtsInitFailure("init_timeout")
+    }
+
+    private val ttsRetryRunnable = Runnable {
+        ttsRetryScheduled = false
+        if (closed) return@Runnable
+        releaseTts()
+        createTextToSpeech()
+    }
+
+    private val drainRetryRunnable = Runnable {
+        drainRetryScheduled = false
+        if (!closed) drainQueue()
+    }
+
     init {
-        textToSpeech = TextToSpeech(appContext) { status ->
-            mainHandler.post {
-                if (status == TextToSpeech.SUCCESS) initializeChineseVoice()
-            }
-        }
-        textToSpeech?.setOnUtteranceProgressListener(progressListener)
+        createTextToSpeech()
         stateJob = scope.launch(Dispatchers.Main.immediate) {
             earphoneState.collectLatest { connection ->
                 if (connection == EarphoneConnection.NONE) {
@@ -112,6 +159,7 @@ class TtsSpeechEngine(
     /** Safe to call from any thread; state mutation is always posted to main. */
     fun setEnabled(value: Boolean) {
         mainHandler.post {
+            if (closed) return@post
             enabled = value
             if (!value) stopAndClear()
         }
@@ -120,6 +168,7 @@ class TtsSpeechEngine(
     /** Safe to call from any thread; TTS configuration is applied on main. */
     fun setSpeechRate(value: Float) {
         mainHandler.post {
+            if (closed) return@post
             speechRate = value.coerceIn(MIN_SPEECH_RATE, MAX_SPEECH_RATE)
             textToSpeech?.setSpeechRate(speechRate)
         }
@@ -128,6 +177,7 @@ class TtsSpeechEngine(
     /** Safe to call from any thread; cooldown enforcement is updated on main. */
     fun setCooldownMs(value: Long) {
         mainHandler.post {
+            if (closed) return@post
             cooldownMs = value.coerceAtLeast(0L)
             cleanupExpiredCooldowns(SystemClock.elapsedRealtime())
         }
@@ -149,24 +199,145 @@ class TtsSpeechEngine(
 
     /**
      * SOUND_ONLY mode: a short locally generated tone, no TTS utterance and no notification text.
-     * The callback runs on main only after the tone has actually started.
+     * Callbacks run on main only after the tone attempt completes.
      */
-    fun playChime(onStarted: () -> Unit = {}) {
+    fun playChime(
+        onStarted: () -> Unit = {},
+        onResult: (Boolean) -> Unit = {},
+    ) {
         mainHandler.post {
-            if (!enabled || earphoneState.value == EarphoneConnection.NONE) return@post
+            if (closed || !enabled || earphoneState.value == EarphoneConnection.NONE) {
+                AnnouncementDiagnostics.setLastChimeResult(false)
+                AnnouncementDiagnostics.record(DiagnosticCode.CHIME_FAILED, "not_ready")
+                onResult(false)
+                return@post
+            }
             val generator = toneGenerator ?: runCatching {
                 ToneGenerator(AudioManager.STREAM_MUSIC, CHIME_VOLUME)
-            }.getOrNull()?.also { toneGenerator = it } ?: return@post
+            }.getOrNull()?.also { toneGenerator = it }
+            if (generator == null) {
+                AnnouncementDiagnostics.setLastChimeResult(false)
+                AnnouncementDiagnostics.record(DiagnosticCode.CHIME_FAILED, "tone_generator=null")
+                onResult(false)
+                return@post
+            }
             val started = runCatching {
                 generator.startTone(ToneGenerator.TONE_PROP_BEEP, CHIME_DURATION_MS)
             }.getOrDefault(false)
+            AnnouncementDiagnostics.setLastChimeResult(started)
+            AnnouncementDiagnostics.record(
+                if (started) DiagnosticCode.CHIME_PLAYED else DiagnosticCode.CHIME_FAILED,
+                if (started) "started" else "startTone=false",
+            )
             if (started) onStarted()
+            onResult(started)
+        }
+    }
+
+    @MainThread
+    private fun createTextToSpeech() {
+        check(Looper.myLooper() == Looper.getMainLooper())
+        if (closed) return
+        ttsInitAttempt += 1
+        ttsInitPending = true
+        mainHandler.removeCallbacks(ttsInitTimeoutRunnable)
+        mainHandler.postDelayed(ttsInitTimeoutRunnable, TTS_INIT_TIMEOUT_MS)
+        AnnouncementDiagnostics.setTtsState(
+            ready = false,
+            languageOk = false,
+            attempts = ttsInitAttempt,
+        )
+        val engine = TextToSpeech(appContext) { status ->
+            mainHandler.post {
+                if (closed || !ttsInitPending) return@post
+                ttsInitPending = false
+                mainHandler.removeCallbacks(ttsInitTimeoutRunnable)
+                if (status == TextToSpeech.SUCCESS) {
+                    initializeChineseVoice()
+                } else {
+                    handleTtsInitFailure("init_status=$status")
+                }
+            }
+        }
+        textToSpeech = engine
+        runCatching { engine.setAudioAttributes(ttsAudioAttributes) }
+        engine.setOnUtteranceProgressListener(progressListener)
+    }
+
+    @MainThread
+    private fun handleTtsInitFailure(reason: String) {
+        check(Looper.myLooper() == Looper.getMainLooper())
+        if (closed) return
+        initialized = false
+        chineseLanguageAvailable = false
+        AnnouncementDiagnostics.setTtsState(
+            ready = false,
+            languageOk = false,
+            attempts = ttsInitAttempt,
+        )
+        AnnouncementDiagnostics.record(
+            DiagnosticCode.TTS_INIT_RETRY,
+            "$reason attempt=$ttsInitAttempt",
+        )
+        scheduleTtsRetry()
+    }
+
+    @MainThread
+    private fun scheduleTtsRetry() {
+        if (closed || ttsRetryScheduled || ttsInitPending) return
+        ttsRetryScheduled = true
+        val delayMs = RetryBackoff.delayMs(
+            attempt = (ttsInitAttempt - 1).coerceAtLeast(0),
+            baseMs = TTS_RETRY_BASE_MS,
+            maxMs = TTS_RETRY_MAX_MS,
+        )
+        mainHandler.postDelayed(ttsRetryRunnable, delayMs)
+    }
+
+    @MainThread
+    private fun releaseTts() {
+        runCatching { textToSpeech?.stop() }
+        runCatching { textToSpeech?.shutdown() }
+        textToSpeech = null
+        initialized = false
+        chineseLanguageAvailable = false
+        ttsInitPending = false
+        mainHandler.removeCallbacks(ttsInitTimeoutRunnable)
+    }
+
+    @MainThread
+    private fun initializeChineseVoice() {
+        check(Looper.myLooper() == Looper.getMainLooper())
+        if (closed) return
+        val engine = textToSpeech ?: return
+        val availability = runCatching { engine.isLanguageAvailable(Locale.SIMPLIFIED_CHINESE) }
+            .getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
+        val languageResult = if (availability >= TextToSpeech.LANG_AVAILABLE) {
+            runCatching { engine.setLanguage(Locale.SIMPLIFIED_CHINESE) }
+                .getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
+        } else {
+            availability
+        }
+        if (languageResult >= TextToSpeech.LANG_AVAILABLE) {
+            chineseLanguageAvailable = true
+            initialized = true
+            runCatching { engine.setSpeechRate(speechRate) }
+            AnnouncementDiagnostics.setTtsState(
+                ready = true,
+                languageOk = true,
+                attempts = ttsInitAttempt,
+            )
+            AnnouncementDiagnostics.record(DiagnosticCode.TTS_READY, "attempt=$ttsInitAttempt")
+            drainQueue()
+        } else {
+            handleTtsInitFailure("language=$languageResult")
         }
     }
 
     @MainThread
     private fun enqueueOnMain(request: SpeechRequest, nowMs: Long): SpeechAdmission {
         check(Looper.myLooper() == Looper.getMainLooper())
+        if (closed) return SpeechAdmission.INVALID
         cleanupExpiredCooldowns(nowMs)
         val admission = SpeechQueuePolicy.admit(
             request = request,
@@ -185,24 +356,21 @@ class TtsSpeechEngine(
     }
 
     @MainThread
-    private fun initializeChineseVoice() {
-        check(Looper.myLooper() == Looper.getMainLooper())
-        val engine = textToSpeech ?: return
-        val locale = Locale.SIMPLIFIED_CHINESE
-        val availability = engine.isLanguageAvailable(locale)
-        chineseLanguageAvailable = availability >= TextToSpeech.LANG_AVAILABLE &&
-            engine.setLanguage(locale) >= TextToSpeech.LANG_AVAILABLE
-        initialized = chineseLanguageAvailable
-        engine.setSpeechRate(speechRate)
-        drainQueue()
-    }
-
-    @MainThread
     private fun drainQueue(nowMs: Long = SystemClock.elapsedRealtime()) {
         check(Looper.myLooper() == Looper.getMainLooper())
-        if (!enabled || !initialized || !chineseLanguageAvailable) return
+        if (closed || !enabled) return
         if (earphoneState.value == EarphoneConnection.NONE) return
         if (activeUtteranceId != null) return
+        if (!initialized || !chineseLanguageAvailable) {
+            if (pending.isNotEmpty()) {
+                AnnouncementDiagnostics.record(
+                    DiagnosticCode.TTS_NOT_READY,
+                    "pending=${pending.size} initPending=$ttsInitPending",
+                )
+                if (!ttsInitPending) scheduleTtsRetry()
+            }
+            return
+        }
 
         cleanupExpiredCooldowns(nowMs)
         while (pending.isNotEmpty()) {
@@ -218,29 +386,64 @@ class TtsSpeechEngine(
             )
             if (admission != SpeechAdmission.ACCEPT) continue
 
-            if (audioManager.requestAudioFocus(audioFocusRequest) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+            val focusResult = audioManager.requestAudioFocus(audioFocusRequest)
+            AnnouncementDiagnostics.setLastAudioFocusResult(focusResult)
+            if (focusResult != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+                AnnouncementDiagnostics.record(
+                    DiagnosticCode.AUDIO_FOCUS_DENIED,
+                    "result=$focusResult",
+                )
                 if (!SpeechQueuePolicy.isExpired(queued.enqueuedAtMs, nowMs)) {
                     pending.addFirst(queued)
+                    scheduleDrainRetry(queued.enqueuedAtMs)
                 }
                 return
             }
 
             val utteranceId = UUID.randomUUID().toString()
             activeUtteranceId = utteranceId
-            val result = textToSpeech?.speak(
-                queued.request.utterance,
-                TextToSpeech.QUEUE_FLUSH,
-                Bundle(),
-                utteranceId,
-            ) ?: TextToSpeech.ERROR
+            val result = runCatching {
+                textToSpeech?.speak(
+                    queued.request.utterance,
+                    TextToSpeech.QUEUE_FLUSH,
+                    Bundle(),
+                    utteranceId,
+                )
+            }.getOrNull() ?: TextToSpeech.ERROR
+            AnnouncementDiagnostics.setLastSpeakResult(result)
             if (result == TextToSpeech.SUCCESS) {
                 // Cooldown starts only once TTS has accepted the request.
                 lastSpokenAtMs[queued.request.sender] = nowMs
                 onSpeechStarted(queued.request, nowMs)
+                AnnouncementDiagnostics.record(
+                    DiagnosticCode.TTS_SPEAK_ACCEPTED,
+                    "result=SUCCESS",
+                )
                 return
             }
-            finishUtterance(utteranceId)
+            AnnouncementDiagnostics.record(
+                DiagnosticCode.TTS_SPEAK_FAILED,
+                "result=$result",
+            )
+            AnnouncementDiagnostics.setLastUtteranceStage("speak_failed:$result")
+            activeUtteranceId = null
+            runCatching { audioManager.abandonAudioFocusRequest(audioFocusRequest) }
+            if (!SpeechQueuePolicy.isExpired(queued.enqueuedAtMs, nowMs)) {
+                pending.addFirst(queued)
+                scheduleDrainRetry(queued.enqueuedAtMs)
+            }
+            return
         }
+    }
+
+    @MainThread
+    private fun scheduleDrainRetry(enqueuedAtMs: Long) {
+        if (closed || drainRetryScheduled) return
+        val remainingMs = DEFAULT_PENDING_SPEECH_TTL_MS -
+            (SystemClock.elapsedRealtime() - enqueuedAtMs)
+        if (remainingMs <= 0L) return
+        drainRetryScheduled = true
+        mainHandler.postDelayed(drainRetryRunnable, minOf(DRAIN_RETRY_MS, remainingMs))
     }
 
     @MainThread
@@ -257,8 +460,10 @@ class TtsSpeechEngine(
         check(Looper.myLooper() == Looper.getMainLooper())
         pending.clear()
         activeUtteranceId = null
-        textToSpeech?.stop()
-        audioManager.abandonAudioFocusRequest(audioFocusRequest)
+        drainRetryScheduled = false
+        mainHandler.removeCallbacks(drainRetryRunnable)
+        runCatching { textToSpeech?.stop() }
+        runCatching { audioManager.abandonAudioFocusRequest(audioFocusRequest) }
     }
 
     @MainThread
@@ -266,20 +471,38 @@ class TtsSpeechEngine(
         check(Looper.myLooper() == Looper.getMainLooper())
         if (activeUtteranceId != utteranceId) return
         activeUtteranceId = null
-        audioManager.abandonAudioFocusRequest(audioFocusRequest)
+        runCatching { audioManager.abandonAudioFocusRequest(audioFocusRequest) }
         if (earphoneState.value != EarphoneConnection.NONE) drainQueue()
     }
 
     override fun close() {
-        mainHandler.post {
-            stateJob.cancel()
-            stopAndClear()
-            textToSpeech?.shutdown()
-            textToSpeech = null
-            toneGenerator?.release()
-            toneGenerator = null
-            initialized = false
-            chineseLanguageAvailable = false
+        closed = true
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            closeOnMain()
+        } else {
+            mainHandler.post { closeOnMain() }
         }
+    }
+
+    @MainThread
+    private fun closeOnMain() {
+        check(Looper.myLooper() == Looper.getMainLooper())
+        stateJob.cancel()
+        mainHandler.removeCallbacks(ttsInitTimeoutRunnable)
+        mainHandler.removeCallbacks(ttsRetryRunnable)
+        mainHandler.removeCallbacks(drainRetryRunnable)
+        ttsInitPending = false
+        ttsRetryScheduled = false
+        drainRetryScheduled = false
+        stopAndClear()
+        releaseTts()
+        toneGenerator?.let { runCatching { it.release() } }
+        toneGenerator = null
+        enabled = false
+        AnnouncementDiagnostics.setTtsState(
+            ready = false,
+            languageOk = false,
+            attempts = ttsInitAttempt,
+        )
     }
 }

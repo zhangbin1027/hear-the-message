@@ -29,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zhangbin1027.earphoneannouncer.R
+import com.zhangbin1027.earphoneannouncer.ui.APP_VERSION_NAME
 import com.zhangbin1027.earphoneannouncer.ui.HelpContent
 import com.zhangbin1027.earphoneannouncer.ui.HelpStep
 import com.zhangbin1027.earphoneannouncer.ui.theme.GlassCard
@@ -82,7 +83,7 @@ internal fun HelpScreen(
                         color = GlassPalette.Ink,
                     )
                     Text(
-                        text = "耳机播报 1.0.0 · 纯本地不联网",
+                        text = "耳机播报 $APP_VERSION_NAME · 纯本地不联网",
                         fontSize = 12.sp,
                         color = GlassPalette.SecondaryText,
                     )

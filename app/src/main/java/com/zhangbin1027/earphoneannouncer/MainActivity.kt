@@ -10,6 +10,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.zhangbin1027.earphoneannouncer.audio.EarphoneStateMonitor
+import com.zhangbin1027.earphoneannouncer.diagnostics.AnnouncementDiagnostics
+import com.zhangbin1027.earphoneannouncer.notification.ListenerBinding
+import com.zhangbin1027.earphoneannouncer.notification.ListenerRebindPolicy
 import com.zhangbin1027.earphoneannouncer.service.AnnouncementForegroundService
 import com.zhangbin1027.earphoneannouncer.settings.AnnouncementSettingsRepository
 import com.zhangbin1027.earphoneannouncer.settings.AppAnnouncementSettingsRepository
@@ -32,7 +35,7 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.light(TRANSPARENT_SCRIM, TRANSPARENT_SCRIM),
             navigationBarStyle = SystemBarStyle.light(TRANSPARENT_SCRIM, TRANSPARENT_SCRIM),
         )
-        AnnouncementForegroundService.start(this)
+        ensureRuntimeServices()
         setContent {
             EarphoneAnnouncerTheme {
                 EarphoneAnnouncerApp(
@@ -57,7 +60,18 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // Coming back from recents/settings: make sure keepalive and listener bind are healthy.
+        ensureRuntimeServices()
         refreshToken++
+    }
+
+    private fun ensureRuntimeServices() {
+        AnnouncementForegroundService.start(this)
+        val accessGranted = ListenerBinding.isAccessGranted(this)
+        val connected = AnnouncementDiagnostics.snapshot().listenerConnected
+        if (ListenerRebindPolicy.shouldRebind(accessGranted, connected)) {
+            ListenerBinding.requestRebind(this)
+        }
     }
 
     private companion object {

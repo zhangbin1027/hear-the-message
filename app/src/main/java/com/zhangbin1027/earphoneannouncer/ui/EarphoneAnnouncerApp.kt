@@ -44,6 +44,7 @@ import com.zhangbin1027.earphoneannouncer.audio.EarphoneConnection
 import com.zhangbin1027.earphoneannouncer.settings.AnnouncementSettingsRepository
 import com.zhangbin1027.earphoneannouncer.settings.AppAnnouncementSettingsRepository
 import com.zhangbin1027.earphoneannouncer.ui.screens.AppsScreen
+import com.zhangbin1027.earphoneannouncer.ui.screens.DiagnosticsScreen
 import com.zhangbin1027.earphoneannouncer.ui.screens.HelpScreen
 import com.zhangbin1027.earphoneannouncer.ui.screens.HomeScreen
 import com.zhangbin1027.earphoneannouncer.ui.screens.PermissionsScreen
@@ -69,6 +70,7 @@ fun EarphoneAnnouncerApp(
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(0) }
     var showHelp by rememberSaveable { mutableStateOf(false) }
+    var showDiagnostics by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     val settings by settingsRepository.settings.collectAsState(initial = null)
     val appSettings by appSettingsRepository.settings.collectAsState(initial = null)
@@ -101,7 +103,10 @@ fun EarphoneAnnouncerApp(
         }
     }
 
-    BackHandler(enabled = showHelp) { showHelp = false }
+    BackHandler(enabled = showHelp || showDiagnostics) {
+        showHelp = false
+        showDiagnostics = false
+    }
 
     GlassBackground {
         Box(
@@ -121,6 +126,8 @@ fun EarphoneAnnouncerApp(
                         selectedTab = AppTab.APPS.ordinal
                     },
                 )
+            } else if (showDiagnostics) {
+                DiagnosticsScreen(onBack = { showDiagnostics = false })
             } else {
                 when (AppTab.entries.getOrElse(selectedTab) { AppTab.HOME }) {
                     AppTab.HOME -> HomeScreen(
@@ -145,6 +152,7 @@ fun EarphoneAnnouncerApp(
                         settings = settings,
                         appSettings = appSettings,
                         onOpenHelp = { showHelp = true },
+                        onOpenDiagnostics = { showDiagnostics = true },
                     )
 
                     AppTab.PERMISSIONS -> PermissionsScreen(
@@ -154,7 +162,7 @@ fun EarphoneAnnouncerApp(
                 }
             }
         }
-        if (!showHelp) {
+        if (!showHelp && !showDiagnostics) {
             GlassBottomBar(
                 selectedIndex = selectedTab,
                 onSelect = { selectedTab = it },
