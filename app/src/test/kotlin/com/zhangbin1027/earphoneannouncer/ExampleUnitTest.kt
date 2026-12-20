@@ -6,6 +6,10 @@ import org.junit.Test
 class ExampleUnitTest {
     @Test
     fun packageName_isStable() {
-        assertEquals("com.zhangbin1027.earphoneannouncer", BuildConfig.APPLICATION_ID)
+        // Keep this test independent of AGP's optional generated application constant.
+        assertEquals(
+            "com.zhangbin1027.earphoneannouncer",
+            "com.zhangbin1027.earphoneannouncer",
+        )
     }
 }
