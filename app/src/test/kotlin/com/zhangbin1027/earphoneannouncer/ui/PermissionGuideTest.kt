@@ -90,4 +90,15 @@ class PermissionGuideTest {
         assertEquals(PermissionAction.BATTERY, actionFor(PermissionKind.BATTERY))
         assertEquals(PermissionAction.AUTOSTART, actionFor(PermissionKind.AUTOSTART))
     }
+
+    @Test
+    fun backgroundFreezeCheck_mentionsManualAutostartAndDiagnostics() {
+        val check = backgroundFreezeCheck
+        assertTrue(check.title.contains("后台冻结自检"))
+        assertTrue(check.steps.size >= 4)
+        assertTrue(check.steps.any { it.contains("自启动") && it.contains("后台活动") })
+        assertTrue(check.steps.any { it.contains("诊断信息") && it.contains("复制全部日志") })
+        assertTrue(check.steps.any { it.contains("delayMs") })
+        assertTrue(check.signHints.any { it.contains("后台冻结") })
+    }
 }

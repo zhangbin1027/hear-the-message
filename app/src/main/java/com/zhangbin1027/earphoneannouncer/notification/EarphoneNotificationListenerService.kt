@@ -5,6 +5,7 @@ import android.app.Person
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import com.zhangbin1027.earphoneannouncer.announcement.AnnouncementRuntime
@@ -22,12 +23,15 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.launch
 
+private const val EXTRA_TICKER_TEXT_KEY = "android.tickerText"
+
 class EarphoneNotificationListenerService : NotificationListenerService() {
     private val packageFilter = NotificationPackageFilter()
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val mainHandler = Handler(Looper.getMainLooper())
     private var connected = false
     private var rebindAttempts = 0
+    private var disconnectedAtMs: Long? = null
 
     private val rebindRunnable = object : Runnable {
         override fun run() {
@@ -75,6 +79,15 @@ class EarphoneNotificationListenerService : NotificationListenerService() {
         rebindAttempts = 0
         mainHandler.removeCallbacks(rebindRunnable)
         AnnouncementDiagnostics.setListenerConnected(true)
+        val gapMs = disconnectedAtMs?.let { (SystemClock.elapsedRealtime() - it).coerceAtLeast(0L) }
+        if (gapMs != null) {
+            // A disconnect→reconnect gap is a technical sign that the process may have been frozen.
+            AnnouncementDiagnostics.record(
+                DiagnosticCode.LISTENER_RECONNECTED,
+                "$packageName gapMs=$gapMs",
+            )
+        }
+        disconnectedAtMs = null
         AnnouncementDiagnostics.record(DiagnosticCode.LISTENER_CONNECTED, packageName)
         // Backup keepalive: a successful bind is a good moment to make sure the FGS exists.
         AnnouncementForegroundService.start(this)
@@ -83,14 +96,20 @@ class EarphoneNotificationListenerService : NotificationListenerService() {
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
         connected = false
+        disconnectedAtMs = SystemClock.elapsedRealtime()
         mainHandler.removeCallbacks(rebindRunnable)
         AnnouncementDiagnostics.setListenerConnected(false)
         AnnouncementDiagnostics.record(DiagnosticCode.LISTENER_DISCONNECTED, packageName)
+        // Rebind immediately instead of waiting for the backoff timer, then keep retrying.
+        if (ListenerBinding.isAccessGranted(this)) {
+            ListenerBinding.requestRebind(this, force = true)
+        }
         scheduleRebind()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         val packageName = sbn.packageName ?: return
+        val arrivedAtMs = SystemClock.elapsedRealtime()
         AnnouncementDiagnostics.onIncoming(packageName)
         if (!packageFilter.hasReceivedFirstSnapshot()) {
             AnnouncementDiagnostics.record(DiagnosticCode.GATE_NOT_READY, packageName)
@@ -100,6 +119,25 @@ class EarphoneNotificationListenerService : NotificationListenerService() {
             AnnouncementDiagnostics.noteIgnored(packageName)
             return
         }
+        // Self-heal a missing/reclaimed engine before deciding this notification.
+        AnnouncementRuntime.selfCheck()
+        val notification = sbn.notification
+        val extras = notification?.extras
+        val flags = notification?.flags ?: 0
+        val category = notification?.category ?: "none"
+        val isSummary = (flags and Notification.FLAG_GROUP_SUMMARY) != 0
+        val isGroup = runCatching { sbn.isGroup }.getOrDefault(false) ||
+            !notification?.group.isNullOrEmpty()
+        val tickerLength = notification?.tickerText?.length
+            ?: extras?.getCharSequence(EXTRA_TICKER_TEXT_KEY)?.length
+            ?: 0
+        AnnouncementDiagnostics.record(
+            DiagnosticCode.NOTIFICATION_META,
+            "$packageName arrivedMs=$arrivedAtMs category=$category " +
+                "flags=0x${Integer.toHexString(flags)} " +
+                "summary=$isSummary group=$isGroup tickerLen=$tickerLength " +
+                "extras={${describeExtras(extras)}}",
+        )
         val snapshot = sbn.toSnapshot()
         if (snapshot == null) {
             AnnouncementDiagnostics.record(DiagnosticCode.EXTRAS_MISSING, packageName)
@@ -110,12 +148,17 @@ class EarphoneNotificationListenerService : NotificationListenerService() {
             AnnouncementDiagnostics.record(DiagnosticCode.EXTRAS_MISSING, packageName)
             return
         }
+        val attemptsDetail = parsed.attempts.joinToString("; ") { "${it.source}=${it.outcome}" }
+        AnnouncementDiagnostics.record(
+            DiagnosticCode.PARSE_ATTEMPTS,
+            if (attemptsDetail.isBlank()) "$packageName attempts=none" else "$packageName $attemptsDetail",
+        )
         if (parsed.isSummary) {
-            AnnouncementDiagnostics.record(DiagnosticCode.SUMMARY_SKIPPED, packageName)
+            AnnouncementDiagnostics.record(DiagnosticCode.SUMMARY_SKIPPED, "$packageName summary=true")
             return
         }
         if (!parsed.hasSource) {
-            AnnouncementDiagnostics.record(DiagnosticCode.NO_SENDER_SKIPPED, packageName)
+            AnnouncementDiagnostics.record(DiagnosticCode.NO_SENDER_SKIPPED, "$packageName reason=no_source")
             return
         }
 
@@ -123,14 +166,16 @@ class EarphoneNotificationListenerService : NotificationListenerService() {
         // only technical metadata (package name / parse field name / enums), never title,
         // text or sender.
         val sourceName = parsed.sourceField?.fieldName ?: "NONE"
+        val contentLength = parsed.content?.trim()?.takeIf { it.isNotBlank() }?.length ?: 0
         AnnouncementDiagnostics.record(
             DiagnosticCode.NOTIFICATION_PARSED,
-            "$packageName source=$sourceName",
+            "$packageName source=$sourceName " +
+                "content=${if (contentLength > 0) "present(len=$contentLength)" else "empty"}",
         )
         if (parsed.isFallback) {
             AnnouncementDiagnostics.record(DiagnosticCode.SENDER_FALLBACK, packageName)
         }
-        onNotificationParsed(parsed)
+        onNotificationParsed(parsed, arrivedAtMs)
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) = Unit
@@ -146,8 +191,8 @@ class EarphoneNotificationListenerService : NotificationListenerService() {
     }
 
     /** Delivers the in-memory parsed notification to the process-wide announcement runtime. */
-    internal fun onNotificationParsed(notification: ParsedNotification) {
-        AnnouncementRuntime.onNotification(notification)
+    internal fun onNotificationParsed(notification: ParsedNotification, arrivedAtMs: Long) {
+        AnnouncementRuntime.onNotification(notification, arrivedAtMs)
     }
 
     /** Called by the future DataStore settings pipeline when the user changes app selection. */
@@ -159,6 +204,7 @@ class EarphoneNotificationListenerService : NotificationListenerService() {
         mainHandler.removeCallbacks(rebindRunnable)
         rebindAttempts = 0
         if (!ListenerBinding.isAccessGranted(this)) return
+        // Immediate rebind was requested in onListenerDisconnected; retry backoff follows.
         mainHandler.postDelayed(rebindRunnable, ListenerRebindPolicy.retryDelayMs(0))
     }
 
@@ -172,12 +218,42 @@ class EarphoneNotificationListenerService : NotificationListenerService() {
             text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString(),
             bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString(),
             subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString(),
+            tickerText = extras.getCharSequence(EXTRA_TICKER_TEXT_KEY)?.toString(),
             conversationTitle = extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString(),
             isGroupSummary = notification.flags and Notification.FLAG_GROUP_SUMMARY != 0,
             templateClassName = extras.getString(Notification.EXTRA_TEMPLATE),
             messages = extractMessages(extras),
             people = extractPeople(extras),
         )
+    }
+
+    /**
+     * Diagnostics-only description: extras key names plus value type and length/count.
+     * Never reads or formats the value content itself.
+     */
+    private fun describeExtras(extras: Bundle?): String {
+        if (extras == null || extras.keySet().isEmpty()) return "none"
+        return extras.keySet().sorted().joinToString("; ") { key ->
+            @Suppress("DEPRECATION")
+            val value = runCatching { extras.get(key) }.getOrNull()
+            "$key=${valueMeta(value)}"
+        }
+    }
+
+    private fun valueMeta(value: Any?): String {
+        if (value == null) return "null"
+        val typeName = value.javaClass.simpleName.ifBlank { value.javaClass.name }
+        return when (value) {
+            is CharSequence -> "$typeName(chars=${value.length})"
+            is Bundle -> "$typeName(keys=${value.keySet().size})"
+            is Map<*, *> -> "$typeName(size=${value.size})"
+            is Collection<*> -> "$typeName(size=${value.size})"
+            is Array<*> -> "$typeName(size=${value.size})"
+            else -> {
+                val arrayLength = runCatching { java.lang.reflect.Array.getLength(value) }.getOrNull()
+                if (arrayLength != null) "$typeName(size=$arrayLength)" else typeName
+            }
+        }
     }
 
     private fun extractPeople(extras: Bundle): List<String> {

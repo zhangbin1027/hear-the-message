@@ -136,7 +136,7 @@ class NotificationParserTest {
     }
 
     @Test
-    fun wechatMergedNotification_isMarkedSummaryAndNotSpokenAsSender() {
+    fun wechatLegacySummaryWithoutParseableSender_degradesToFallbackInsteadOfSkipping() {
         val result = NotificationParser.parse(
             NotificationSnapshot(
                 packageName = NotificationParser.WECHAT_PACKAGE,
@@ -146,12 +146,200 @@ class NotificationParserTest {
         )
 
         requireNotNull(result)
-        assertTrue(result.isSummary)
-        assertNull(result.sender)
+        assertFalse(result.isSummary)
+        assertTrue(result.isFallback)
+        assertTrue(result.hasSource)
+        assertEquals(NotificationParser.WECHAT_FALLBACK_SENDER, result.sender)
+        assertNull(result.content)
+        assertEquals(ParseSource.WECHAT_FALLBACK, result.sourceField)
     }
 
     @Test
-    fun wechatEmptyTitle_withSenderPrefixInBody_usesFallbackNotBodyAsSender() {
+    fun wechatSummaryBody_senderPatternWithEmojiMarker_extractsSenderFromText() {
+        val result = NotificationParser.parse(
+            NotificationSnapshot(
+                packageName = NotificationParser.WECHAT_PACKAGE,
+                title = "微信",
+                text = "张三[表情]发来2条消息",
+            ),
+        )
+
+        requireNotNull(result)
+        assertFalse(result.isSummary)
+        assertFalse(result.isFallback)
+        assertEquals("张三", result.sender)
+        assertNull(result.content)
+        assertEquals(ParseSource.EXTRA_TEXT, result.sourceField)
+        assertTrue(result.hasSource)
+        val trace = result.attempts.joinToString("; ") { "${it.source}=${it.outcome}" }
+        assertTrue(trace.contains("EXTRA_TITLE=miss=app_name"))
+        assertTrue(trace.contains("EXTRA_BIG_TEXT=miss=empty"))
+        assertTrue(trace.contains("EXTRA_TEXT=hit(summary_body)"))
+    }
+
+    @Test
+    fun wechatSummaryBody_multipleMessagesAndMarkers_isNotSkipped() {
+        val result = NotificationParser.parse(
+            NotificationSnapshot(
+                packageName = NotificationParser.WECHAT_PACKAGE,
+                title = "微信",
+                text = "李四[图片][表情]发来12条消息",
+                isGroupSummary = true,
+            ),
+        )
+
+        requireNotNull(result)
+        assertFalse(result.isSummary)
+        assertFalse(result.isFallback)
+        assertEquals("李四", result.sender)
+        assertNull(result.content)
+        assertEquals(ParseSource.EXTRA_TEXT, result.sourceField)
+    }
+
+    @Test
+    fun wechatSummaryBody_prefersBigTextOverText() {
+        val result = NotificationParser.parse(
+            NotificationSnapshot(
+                packageName = NotificationParser.WECHAT_PACKAGE,
+                title = "微信",
+                text = "赵六: 别的",
+                bigText = "王五[表情]发来3条消息",
+            ),
+        )
+
+        requireNotNull(result)
+        assertEquals("王五", result.sender)
+        assertNull(result.content)
+        assertEquals(ParseSource.EXTRA_BIG_TEXT, result.sourceField)
+    }
+
+    @Test
+    fun wechatBodyColonFormat_extractsSenderAndKeepsContentInMemory() {
+        val result = NotificationParser.parse(
+            NotificationSnapshot(
+                packageName = NotificationParser.WECHAT_PACKAGE,
+                title = "微信",
+                text = "张三: 你好",
+            ),
+        )
+
+        requireNotNull(result)
+        assertFalse(result.isFallback)
+        assertEquals("张三", result.sender)
+        assertEquals("你好", result.content)
+        assertEquals(ParseSource.EXTRA_TEXT, result.sourceField)
+        assertFalse(result.isSummary)
+    }
+
+    @Test
+    fun wechatBodyColonFormat_fromBigText_usesFullWidthColon() {
+        val result = NotificationParser.parse(
+            NotificationSnapshot(
+                packageName = NotificationParser.WECHAT_PACKAGE,
+                title = "微信",
+                bigText = "李四：明天见",
+                text = "李四：明天见",
+            ),
+        )
+
+        requireNotNull(result)
+        assertEquals("李四", result.sender)
+        assertEquals("明天见", result.content)
+        assertEquals(ParseSource.EXTRA_BIG_TEXT, result.sourceField)
+    }
+
+    @Test
+    fun wechatBodyTimeLikeText_doesNotBecomeColonSender() {
+        val result = NotificationParser.parse(
+            NotificationSnapshot(
+                packageName = NotificationParser.WECHAT_PACKAGE,
+                title = "微信",
+                text = "明天10:30见",
+            ),
+        )
+
+        requireNotNull(result)
+        assertTrue(result.isFallback)
+        assertEquals(NotificationParser.WECHAT_FALLBACK_SENDER, result.sender)
+        assertNull(result.content)
+        assertEquals(ParseSource.WECHAT_FALLBACK, result.sourceField)
+    }
+
+    @Test
+    fun wechatTickerFallback_parsesSummarySenderFormat() {
+        val result = NotificationParser.parse(
+            NotificationSnapshot(
+                packageName = NotificationParser.WECHAT_PACKAGE,
+                title = "微信",
+                text = "仅有一段没有格式的正文",
+                tickerText = "张三[表情]发来2条消息",
+            ),
+        )
+
+        requireNotNull(result)
+        assertFalse(result.isFallback)
+        assertEquals("张三", result.sender)
+        assertNull(result.content)
+        assertEquals(ParseSource.EXTRA_TICKER_TEXT, result.sourceField)
+    }
+
+    @Test
+    fun wechatTickerFallback_parsesColonFormat() {
+        val result = NotificationParser.parse(
+            NotificationSnapshot(
+                packageName = NotificationParser.WECHAT_PACKAGE,
+                title = "微信",
+                text = "仅有一段没有格式的正文",
+                tickerText = "李四: 在吗",
+            ),
+        )
+
+        requireNotNull(result)
+        assertFalse(result.isFallback)
+        assertEquals("李四", result.sender)
+        assertEquals("在吗", result.content)
+        assertEquals(ParseSource.EXTRA_TICKER_TEXT, result.sourceField)
+    }
+
+    @Test
+    fun wechatOriginalFieldWinsOverBodyFormat() {
+        val result = NotificationParser.parse(
+            NotificationSnapshot(
+                packageName = NotificationParser.WECHAT_PACKAGE,
+                title = "联系人甲",
+                text = "张三: 你好",
+            ),
+        )
+
+        requireNotNull(result)
+        assertEquals("联系人甲", result.sender)
+        assertEquals("张三: 你好", result.content)
+        assertEquals(ParseSource.EXTRA_TITLE, result.sourceField)
+        assertFalse(result.isGroup)
+    }
+
+    @Test
+    fun wechatGroupSummaryBody_usesGroupNameAndExtractsSenderFromBody() {
+        val result = NotificationParser.parse(
+            NotificationSnapshot(
+                packageName = NotificationParser.WECHAT_PACKAGE,
+                title = "项目讨论组",
+                conversationTitle = "项目讨论组",
+                text = "联系人乙[表情]发来2条消息",
+            ),
+        )
+
+        requireNotNull(result)
+        assertTrue(result.isGroup)
+        assertEquals("项目讨论组", result.groupName)
+        assertEquals("联系人乙", result.sender)
+        assertNull(result.content)
+        assertEquals(ParseSource.EXTRA_TEXT, result.sourceField)
+        assertFalse(result.isSummary)
+    }
+
+    @Test
+    fun wechatEmptyTitle_bodyColonFormat_extractsSender() {
         val result = NotificationParser.parse(
             NotificationSnapshot(
                 packageName = NotificationParser.WECHAT_PACKAGE,
@@ -161,10 +349,10 @@ class NotificationParserTest {
         )
 
         requireNotNull(result)
-        assertTrue(result.isFallback)
-        assertEquals(NotificationParser.WECHAT_FALLBACK_SENDER, result.sender)
-        assertNull(result.content)
-        assertEquals(ParseSource.WECHAT_FALLBACK, result.sourceField)
+        assertFalse(result.isFallback)
+        assertEquals("联系人丙", result.sender)
+        assertEquals("你好", result.content)
+        assertEquals(ParseSource.EXTRA_TEXT, result.sourceField)
         assertTrue(result.hasSource)
     }
 
@@ -380,6 +568,96 @@ class NotificationParserTest {
         assertEquals("附件已发送", result.content)
         assertEquals(ParseSource.MESSAGING_STYLE_SENDER, result.sourceField)
         assertTrue(result.hasSource)
+    }
+
+    @Test
+    fun wechatSummaryWithBigTextDetailLines_extractsContentFromDetails() {
+        val result = NotificationParser.parse(
+            NotificationSnapshot(
+                packageName = NotificationParser.WECHAT_PACKAGE,
+                title = "微信",
+                text = "张三[表情]发来2条消息",
+                bigText = "张三: 明天下午开会\n李四: 收到",
+            ),
+        )
+
+        requireNotNull(result)
+        assertFalse(result.isFallback)
+        assertEquals("张三", result.sender)
+        assertEquals("明天下午开会；收到", result.content)
+        assertEquals(ParseSource.EXTRA_TEXT, result.sourceField)
+    }
+
+    @Test
+    fun wechatSummaryWithSingleLineBigTextDetail_extractsContent() {
+        val result = NotificationParser.parse(
+            NotificationSnapshot(
+                packageName = NotificationParser.WECHAT_PACKAGE,
+                title = "微信",
+                bigText = "张三: 晚点聊",
+                text = "张三[表情]发来2条消息",
+            ),
+        )
+
+        requireNotNull(result)
+        assertEquals("张三", result.sender)
+        assertEquals("晚点聊", result.content)
+        assertEquals(ParseSource.EXTRA_TEXT, result.sourceField)
+    }
+
+    @Test
+    fun wechatSummaryWithTickerDetail_extractsContentWhenBigTextHasNone() {
+        val result = NotificationParser.parse(
+            NotificationSnapshot(
+                packageName = NotificationParser.WECHAT_PACKAGE,
+                title = "微信",
+                text = "张三[表情]发来2条消息",
+                tickerText = "张三: 记得带伞",
+            ),
+        )
+
+        requireNotNull(result)
+        assertFalse(result.isFallback)
+        assertEquals("张三", result.sender)
+        assertEquals("记得带伞", result.content)
+        assertEquals(ParseSource.EXTRA_TEXT, result.sourceField)
+    }
+
+    @Test
+    fun wechatGroupSummaryWithBigTextDetailLines_extractsGroupAndContent() {
+        val result = NotificationParser.parse(
+            NotificationSnapshot(
+                packageName = NotificationParser.WECHAT_PACKAGE,
+                title = "项目讨论组",
+                conversationTitle = "项目讨论组",
+                text = "联系人乙[表情]发来2条消息",
+                bigText = "联系人乙: 请看附件\n王五: 好的",
+            ),
+        )
+
+        requireNotNull(result)
+        assertTrue(result.isGroup)
+        assertFalse(result.isFallback)
+        assertEquals("项目讨论组", result.groupName)
+        assertEquals("联系人乙", result.sender)
+        assertEquals("请看附件；好的", result.content)
+    }
+
+    @Test
+    fun wechatSummaryWithOnlySummaryLine_keepsContentNull() {
+        val result = NotificationParser.parse(
+            NotificationSnapshot(
+                packageName = NotificationParser.WECHAT_PACKAGE,
+                title = "微信",
+                text = "张三[表情]发来2条消息",
+                bigText = "张三[表情]发来2条消息",
+                tickerText = "张三[表情]发来2条消息",
+            ),
+        )
+
+        requireNotNull(result)
+        assertEquals("张三", result.sender)
+        assertNull(result.content)
     }
 
     @Test
