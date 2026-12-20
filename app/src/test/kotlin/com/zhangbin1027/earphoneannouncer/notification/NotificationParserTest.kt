@@ -89,7 +89,7 @@ class NotificationParserTest {
     }
 
     @Test
-    fun emptyTitle_withSenderPrefix_remainsParseableWithoutCrash() {
+    fun emptyTitle_withSenderPrefix_doesNotPromoteBodyToSender() {
         val result = NotificationParser.parse(
             NotificationSnapshot(
                 packageName = NotificationParser.WECHAT_PACKAGE,
@@ -99,8 +99,9 @@ class NotificationParserTest {
         )
 
         requireNotNull(result)
-        assertEquals("联系人丙", result.sender)
-        assertEquals("你好", result.content)
+        assertNull(result.sender)
+        assertEquals("联系人丙: 你好", result.content)
+        assertFalse(result.isGroup)
     }
 
     @Test
