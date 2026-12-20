@@ -93,6 +93,8 @@ fun EarphoneAnnouncerApp(
                 PermissionInspector.openBatteryOptimizationSettings(context)
             PermissionAction.AUTOSTART ->
                 PermissionInspector.openAutostartSettings(context)
+            PermissionAction.APP_DETAILS ->
+                PermissionInspector.openAppDetailsSettings(context)
         }
     }
 

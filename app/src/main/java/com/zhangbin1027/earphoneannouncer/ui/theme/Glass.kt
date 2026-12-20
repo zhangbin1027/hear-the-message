@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -90,6 +91,9 @@ fun GlassCard(
     contentPadding: PaddingValues = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
     onClick: (() -> Unit)? = null,
     onClickLabel: String? = null,
+    fill: Color = GlassPalette.GlassFill,
+    stroke: Color = GlassPalette.GlassStroke,
+    strokeWidth: Dp = 1.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val surface = modifier
@@ -101,8 +105,8 @@ fun GlassCard(
             spotColor = Color(0x2B3B6FD8),
         )
         .clip(GlassCardShape)
-        .background(GlassPalette.GlassFill)
-        .border(1.dp, GlassPalette.GlassStroke, GlassCardShape)
+        .background(fill)
+        .border(strokeWidth, stroke, GlassCardShape)
     if (onClick != null) {
         Column(
             modifier = surface
@@ -192,6 +196,38 @@ fun GlassPrimaryButton(
         Text(
             text = text,
             color = Color.White,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+    }
+}
+
+/** Translucent secondary pill button used beside [GlassPrimaryButton]. */
+@Composable
+fun GlassSecondaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val alpha = if (enabled) 1f else 0.45f
+    Box(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.72f))
+            .border(1.dp, GlassPalette.GlassStroke, CircleShape)
+            .clickable(
+                enabled = enabled,
+                onClickLabel = text,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .padding(horizontal = 18.dp, vertical = 11.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            color = GlassPalette.Primary.copy(alpha = alpha),
             fontSize = 15.sp,
             fontWeight = FontWeight.SemiBold,
         )

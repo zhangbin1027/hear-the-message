@@ -46,12 +46,14 @@ import com.zhangbin1027.earphoneannouncer.settings.AnnouncementSettings
 import com.zhangbin1027.earphoneannouncer.settings.AnnouncementSettingsRepository
 import com.zhangbin1027.earphoneannouncer.settings.AppAnnouncementSettings
 import com.zhangbin1027.earphoneannouncer.ui.AnnouncementBadge
+import com.zhangbin1027.earphoneannouncer.ui.PermissionBanner
 import com.zhangbin1027.earphoneannouncer.ui.PermissionSnapshot
 import com.zhangbin1027.earphoneannouncer.ui.PreviewSpeaker
 import com.zhangbin1027.earphoneannouncer.ui.announcementBadge
 import com.zhangbin1027.earphoneannouncer.ui.connectionLabel
 import com.zhangbin1027.earphoneannouncer.ui.isQuietNow
 import com.zhangbin1027.earphoneannouncer.ui.launchSettingWrite
+import com.zhangbin1027.earphoneannouncer.ui.permissionBanner
 import com.zhangbin1027.earphoneannouncer.ui.permissionReadyCount
 import com.zhangbin1027.earphoneannouncer.ui.theme.GlassCard
 import com.zhangbin1027.earphoneannouncer.ui.theme.GlassPalette
@@ -88,12 +90,18 @@ internal fun HomeScreen(
     }
     val selectedCount = appSettings?.selectedPackages?.size
     val readyCount = permissionReadyCount(permissionSnapshot)
+    val banner = permissionBanner(permissionSnapshot)
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 140.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        if (banner != null) {
+            item(key = "home-permission-banner") {
+                PermissionBannerCard(banner = banner, onClick = onOpenPermissions)
+            }
+        }
         item(key = "home-header") {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
@@ -165,6 +173,66 @@ internal fun HomeScreen(
             PreviewCard(
                 speechRate = settings?.speechRate,
                 onPreview = { rate -> previewSpeaker.speak(PREVIEW_SENTENCE, rate) },
+            )
+        }
+    }
+}
+
+/** Top-of-home guidance banner; driven only by the live permission snapshot, gone once all are granted. */
+@Composable
+private fun PermissionBannerCard(
+    banner: PermissionBanner,
+    onClick: () -> Unit,
+) {
+    val accent = if (banner.listenerMissing) GlassPalette.Warning else GlassPalette.Primary
+    GlassCard(
+        onClick = onClick,
+        onClickLabel = "前往权限页开启权限",
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+        fill = Color.White.copy(alpha = 0.72f),
+        stroke = accent.copy(alpha = 0.55f),
+        strokeWidth = 1.2.dp,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .background(accent.copy(alpha = 0.14f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_alert),
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = banner.title,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = GlassPalette.Ink,
+                )
+                Text(
+                    text = banner.message,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                    color = GlassPalette.SecondaryText,
+                )
+            }
+            Icon(
+                painter = painterResource(R.drawable.ic_chevron_right),
+                contentDescription = "前往权限页",
+                tint = accent,
+                modifier = Modifier.size(20.dp),
             )
         }
     }
