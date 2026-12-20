@@ -8,9 +8,12 @@ class NotificationPackageFilter(
 
     fun isSelected(packageName: String): Boolean = packageName in selected
 
-    /** Replace the in-memory selection; DataStore integration is supplied by a later task. */
+    /** Replace the in-memory selection; an explicit empty set means no package is enabled. */
     fun updateSelectedPackages(packageNames: Set<String>) {
-        selected = normalize(packageNames)
+        selected = packageNames.asSequence()
+            .map(String::trim)
+            .filter(String::isNotEmpty)
+            .toSet()
     }
 
     fun selectedPackages(): Set<String> = selected
