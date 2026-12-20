@@ -51,6 +51,9 @@ class TtsSpeechEngine(
     private data class QueuedSpeech(
         val request: SpeechRequest,
         val enqueuedAtMs: Long,
+        val packageName: String,
+        val arrivedAtMs: Long,
+        val bypassQueue: Boolean,
     )
 
     private val appContext = context.applicationContext
@@ -190,10 +193,29 @@ class TtsSpeechEngine(
     fun enqueue(
         request: SpeechRequest,
         nowMs: Long = SystemClock.elapsedRealtime(),
+        packageName: String = "",
+        arrivedAtMs: Long = nowMs,
+        bypassQueue: Boolean = false,
         onResult: (SpeechAdmission) -> Unit = {},
     ) {
         mainHandler.post {
-            onResult(enqueueOnMain(request, nowMs))
+            onResult(enqueueOnMain(request, nowMs, packageName, arrivedAtMs, bypassQueue))
+        }
+    }
+
+    /** Rebuilds a missing or wedged engine (called from the foreground self-check). */
+    fun selfCheck() {
+        mainHandler.post {
+            if (closed || ttsRetryScheduled) return@post
+            val missingEngine = textToSpeech == null
+            val wedged = !initialized && !ttsInitPending
+            if (!missingEngine && !wedged) return@post
+            AnnouncementDiagnostics.record(
+                DiagnosticCode.TTS_ENGINE_REBUILT,
+                "missingEngine=$missingEngine initialized=$initialized initPending=$ttsInitPending",
+            )
+            releaseTts()
+            createTextToSpeech()
         }
     }
 
@@ -335,7 +357,13 @@ class TtsSpeechEngine(
     }
 
     @MainThread
-    private fun enqueueOnMain(request: SpeechRequest, nowMs: Long): SpeechAdmission {
+    private fun enqueueOnMain(
+        request: SpeechRequest,
+        nowMs: Long,
+        packageName: String,
+        arrivedAtMs: Long,
+        bypassQueue: Boolean,
+    ): SpeechAdmission {
         check(Looper.myLooper() == Looper.getMainLooper())
         if (closed) return SpeechAdmission.INVALID
         cleanupExpiredCooldowns(nowMs)
@@ -349,8 +377,22 @@ class TtsSpeechEngine(
         if (admission != SpeechAdmission.ACCEPT) return admission
         if (earphoneState.value == EarphoneConnection.NONE) return SpeechAdmission.INVALID
 
-        pending.addLast(QueuedSpeech(request, nowMs))
-        while (pending.size > DEFAULT_MAX_PENDING_SPEECHES) pending.removeFirst()
+        val queued = QueuedSpeech(
+            request = request,
+            enqueuedAtMs = nowMs,
+            packageName = packageName,
+            arrivedAtMs = arrivedAtMs,
+            bypassQueue = bypassQueue,
+        )
+        if (bypassQueue) {
+            // Delayed past the threshold (e.g. after a freeze): drop whatever is pending,
+            // preempt any active utterance, and speak this one next without TTL expiry.
+            stopAndClear()
+            pending.addFirst(queued)
+        } else {
+            pending.addLast(queued)
+            while (pending.size > DEFAULT_MAX_PENDING_SPEECHES) pending.removeFirst()
+        }
         drainQueue(nowMs)
         return SpeechAdmission.ACCEPT
     }
@@ -375,7 +417,9 @@ class TtsSpeechEngine(
         cleanupExpiredCooldowns(nowMs)
         while (pending.isNotEmpty()) {
             val queued = pending.removeFirst()
-            if (SpeechQueuePolicy.isExpired(queued.enqueuedAtMs, nowMs)) continue
+            if (!queued.bypassQueue && SpeechQueuePolicy.isExpired(queued.enqueuedAtMs, nowMs)) {
+                continue
+            }
 
             val admission = SpeechQueuePolicy.admit(
                 request = queued.request,
@@ -393,9 +437,9 @@ class TtsSpeechEngine(
                     DiagnosticCode.AUDIO_FOCUS_DENIED,
                     "result=$focusResult",
                 )
-                if (!SpeechQueuePolicy.isExpired(queued.enqueuedAtMs, nowMs)) {
+                if (queued.bypassQueue || !SpeechQueuePolicy.isExpired(queued.enqueuedAtMs, nowMs)) {
                     pending.addFirst(queued)
-                    scheduleDrainRetry(queued.enqueuedAtMs)
+                    scheduleDrainRetry(queued.enqueuedAtMs, queued.bypassQueue)
                 }
                 return
             }
@@ -419,6 +463,16 @@ class TtsSpeechEngine(
                     DiagnosticCode.TTS_SPEAK_ACCEPTED,
                     "result=SUCCESS",
                 )
+                val latencyMs = if (queued.arrivedAtMs > 0L) {
+                    (nowMs - queued.arrivedAtMs).coerceAtLeast(0L)
+                } else {
+                    -1L
+                }
+                AnnouncementDiagnostics.record(
+                    DiagnosticCode.SPEAK_LATENCY,
+                    "${queued.packageName.ifBlank { "unknown" }} delayMs=$latencyMs " +
+                        "bypass=${queued.bypassQueue}",
+                )
                 return
             }
             AnnouncementDiagnostics.record(
@@ -428,22 +482,27 @@ class TtsSpeechEngine(
             AnnouncementDiagnostics.setLastUtteranceStage("speak_failed:$result")
             activeUtteranceId = null
             runCatching { audioManager.abandonAudioFocusRequest(audioFocusRequest) }
-            if (!SpeechQueuePolicy.isExpired(queued.enqueuedAtMs, nowMs)) {
+            if (queued.bypassQueue || !SpeechQueuePolicy.isExpired(queued.enqueuedAtMs, nowMs)) {
                 pending.addFirst(queued)
-                scheduleDrainRetry(queued.enqueuedAtMs)
+                scheduleDrainRetry(queued.enqueuedAtMs, queued.bypassQueue)
             }
             return
         }
     }
 
     @MainThread
-    private fun scheduleDrainRetry(enqueuedAtMs: Long) {
+    private fun scheduleDrainRetry(enqueuedAtMs: Long, bypassQueue: Boolean = false) {
         if (closed || drainRetryScheduled) return
-        val remainingMs = DEFAULT_PENDING_SPEECH_TTL_MS -
-            (SystemClock.elapsedRealtime() - enqueuedAtMs)
-        if (remainingMs <= 0L) return
+        val delayMs = if (bypassQueue) {
+            DRAIN_RETRY_MS
+        } else {
+            val remainingMs = DEFAULT_PENDING_SPEECH_TTL_MS -
+                (SystemClock.elapsedRealtime() - enqueuedAtMs)
+            if (remainingMs <= 0L) return
+            minOf(DRAIN_RETRY_MS, remainingMs)
+        }
         drainRetryScheduled = true
-        mainHandler.postDelayed(drainRetryRunnable, minOf(DRAIN_RETRY_MS, remainingMs))
+        mainHandler.postDelayed(drainRetryRunnable, delayMs)
     }
 
     @MainThread
