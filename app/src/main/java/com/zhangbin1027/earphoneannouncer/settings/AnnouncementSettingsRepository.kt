@@ -40,38 +40,38 @@ class AnnouncementSettingsRepository(context: Context) {
     }
 
     suspend fun setEnabled(value: Boolean) {
-        appContext.announcementSettingsDataStore.edit editBlock@{
-            this@editBlock[Keys.ENABLED] = value
+        appContext.announcementSettingsDataStore.edit { preferences ->
+            preferences[Keys.ENABLED] = value
         }
     }
 
     suspend fun setSpeechRate(value: Float) {
-        appContext.announcementSettingsDataStore.edit editBlock@{
-            this@editBlock[Keys.SPEECH_RATE] = AnnouncementSettingsPolicy.sanitizeSpeechRate(value)
+        appContext.announcementSettingsDataStore.edit { preferences ->
+            preferences[Keys.SPEECH_RATE] = AnnouncementSettingsPolicy.sanitizeSpeechRate(value)
         }
     }
 
     suspend fun setCooldownMs(value: Long) {
-        appContext.announcementSettingsDataStore.edit editBlock@{
-            this@editBlock[Keys.COOLDOWN_MS] = AnnouncementSettingsPolicy.sanitizeCooldownMs(value)
+        appContext.announcementSettingsDataStore.edit { preferences ->
+            preferences[Keys.COOLDOWN_MS] = AnnouncementSettingsPolicy.sanitizeCooldownMs(value)
         }
     }
 
     suspend fun setQuietEnabled(value: Boolean) {
-        appContext.announcementSettingsDataStore.edit editBlock@{
-            this@editBlock[Keys.QUIET_ENABLED] = value
+        appContext.announcementSettingsDataStore.edit { preferences ->
+            preferences[Keys.QUIET_ENABLED] = value
         }
     }
 
     suspend fun setQuietStartMinute(value: Int) {
-        appContext.announcementSettingsDataStore.edit editBlock@{
-            this@editBlock[Keys.QUIET_START] = AnnouncementSettingsPolicy.sanitizeMinute(value)
+        appContext.announcementSettingsDataStore.edit { preferences ->
+            preferences[Keys.QUIET_START] = AnnouncementSettingsPolicy.sanitizeMinute(value)
         }
     }
 
     suspend fun setQuietEndMinute(value: Int) {
-        appContext.announcementSettingsDataStore.edit editBlock@{
-            this@editBlock[Keys.QUIET_END] = AnnouncementSettingsPolicy.sanitizeMinute(value)
+        appContext.announcementSettingsDataStore.edit { preferences ->
+            preferences[Keys.QUIET_END] = AnnouncementSettingsPolicy.sanitizeMinute(value)
         }
     }
 
