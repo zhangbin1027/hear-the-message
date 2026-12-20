@@ -51,7 +51,11 @@ object NotificationParser {
         val explicitGroup = conversationTitle.isNotBlank() || isExplicitGroupSubText(subText)
         val prefix = if (explicitGroup) senderContentPattern.find(text) else null
         val prefixSender = prefix?.groupValues?.getOrNull(1).clean()
-        val content = prefix?.groupValues?.getOrNull(2).clean() ?: text
+        val content = if (prefix != null) {
+            prefix.groupValues.getOrNull(2).clean()
+        } else {
+            text
+        }
         val groupName = when {
             conversationTitle.isNotBlank() -> conversationTitle
             explicitGroup -> firstNonBlank(title, subText)
