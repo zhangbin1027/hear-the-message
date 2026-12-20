@@ -1,6 +1,7 @@
 package com.zhangbin1027.earphoneannouncer.ui
 
 import android.Manifest
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
@@ -43,6 +44,7 @@ import com.zhangbin1027.earphoneannouncer.audio.EarphoneConnection
 import com.zhangbin1027.earphoneannouncer.settings.AnnouncementSettingsRepository
 import com.zhangbin1027.earphoneannouncer.settings.AppAnnouncementSettingsRepository
 import com.zhangbin1027.earphoneannouncer.ui.screens.AppsScreen
+import com.zhangbin1027.earphoneannouncer.ui.screens.HelpScreen
 import com.zhangbin1027.earphoneannouncer.ui.screens.HomeScreen
 import com.zhangbin1027.earphoneannouncer.ui.screens.PermissionsScreen
 import com.zhangbin1027.earphoneannouncer.ui.screens.SettingsScreen
@@ -66,6 +68,7 @@ fun EarphoneAnnouncerApp(
     refreshToken: Int,
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(0) }
+    var showHelp by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     val settings by settingsRepository.settings.collectAsState(initial = null)
     val appSettings by appSettingsRepository.settings.collectAsState(initial = null)
@@ -98,50 +101,69 @@ fun EarphoneAnnouncerApp(
         }
     }
 
+    BackHandler(enabled = showHelp) { showHelp = false }
+
     GlassBackground {
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding(),
         ) {
-            when (AppTab.entries.getOrElse(selectedTab) { AppTab.HOME }) {
-                AppTab.HOME -> HomeScreen(
-                    settingsRepository = settingsRepository,
-                    settings = settings,
-                    appSettings = appSettings,
-                    connection = connection,
-                    permissionSnapshot = permissionSnapshot,
-                    onOpenApps = { selectedTab = AppTab.APPS.ordinal },
-                    onOpenPermissions = { selectedTab = AppTab.PERMISSIONS.ordinal },
+            if (showHelp) {
+                HelpScreen(
+                    onBack = { showHelp = false },
+                    onOpenPermissions = {
+                        showHelp = false
+                        selectedTab = AppTab.PERMISSIONS.ordinal
+                    },
+                    onOpenApps = {
+                        showHelp = false
+                        selectedTab = AppTab.APPS.ordinal
+                    },
                 )
+            } else {
+                when (AppTab.entries.getOrElse(selectedTab) { AppTab.HOME }) {
+                    AppTab.HOME -> HomeScreen(
+                        settingsRepository = settingsRepository,
+                        settings = settings,
+                        appSettings = appSettings,
+                        connection = connection,
+                        permissionSnapshot = permissionSnapshot,
+                        onOpenApps = { selectedTab = AppTab.APPS.ordinal },
+                        onOpenPermissions = { selectedTab = AppTab.PERMISSIONS.ordinal },
+                    )
 
-                AppTab.APPS -> AppsScreen(
-                    repository = appSettingsRepository,
-                    appSettings = appSettings,
-                    refreshToken = refreshToken,
-                )
+                    AppTab.APPS -> AppsScreen(
+                        repository = appSettingsRepository,
+                        appSettings = appSettings,
+                        refreshToken = refreshToken,
+                    )
 
-                AppTab.SETTINGS -> SettingsScreen(
-                    settingsRepository = settingsRepository,
-                    appSettingsRepository = appSettingsRepository,
-                    settings = settings,
-                    appSettings = appSettings,
-                )
+                    AppTab.SETTINGS -> SettingsScreen(
+                        settingsRepository = settingsRepository,
+                        appSettingsRepository = appSettingsRepository,
+                        settings = settings,
+                        appSettings = appSettings,
+                        onOpenHelp = { showHelp = true },
+                    )
 
-                AppTab.PERMISSIONS -> PermissionsScreen(
-                    snapshot = permissionSnapshot,
-                    onAction = onPermissionAction,
-                )
+                    AppTab.PERMISSIONS -> PermissionsScreen(
+                        snapshot = permissionSnapshot,
+                        onAction = onPermissionAction,
+                    )
+                }
             }
         }
-        GlassBottomBar(
-            selectedIndex = selectedTab,
-            onSelect = { selectedTab = it },
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 10.dp),
-        )
+        if (!showHelp) {
+            GlassBottomBar(
+                selectedIndex = selectedTab,
+                onSelect = { selectedTab = it },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+            )
+        }
     }
 }
 

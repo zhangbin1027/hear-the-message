@@ -58,6 +58,7 @@ internal fun SettingsScreen(
     appSettingsRepository: AppAnnouncementSettingsRepository,
     settings: AnnouncementSettings?,
     appSettings: AppAnnouncementSettings?,
+    onOpenHelp: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     LazyColumn(
@@ -112,6 +113,41 @@ internal fun SettingsScreen(
             }
             item(key = "settings-group-chat") {
                 GroupChatPolicyCard()
+            }
+        }
+        item(key = "settings-help") {
+            GlassCard(
+                onClick = onOpenHelp,
+                onClickLabel = "打开使用说明",
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = "使用说明",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = GlassPalette.Ink,
+                        )
+                        Text(
+                            text = "授权步骤、播报规则、隐私说明与不播报排查",
+                            fontSize = 12.sp,
+                            color = GlassPalette.SecondaryText,
+                        )
+                    }
+                    Icon(
+                        painter = painterResource(R.drawable.ic_chevron_right),
+                        contentDescription = null,
+                        tint = GlassPalette.SecondaryText.copy(alpha = 0.65f),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
         }
     }
