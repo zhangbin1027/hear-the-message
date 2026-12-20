@@ -48,12 +48,13 @@ object NotificationParser {
         val conversationTitle = snapshot.conversationTitle.clean()
         val subText = snapshot.subText.clean()
         val summary = snapshot.isGroupSummary || isMergedSummary(title, text, snapshot.templateClassName)
-        val prefix = senderContentPattern.find(text)
+        val explicitGroup = conversationTitle.isNotBlank() || isExplicitGroupSubText(subText)
+        val prefix = senderContentPattern.find(text).takeIf { explicitGroup }
         val prefixSender = prefix?.groupValues?.getOrNull(1).clean()
         val content = prefix?.groupValues?.getOrNull(2).clean() ?: text
         val groupName = when {
             conversationTitle.isNotBlank() -> conversationTitle
-            isLikelyGroupTitle(title, subText, prefixSender) -> title
+            explicitGroup -> firstNonBlank(title, subText)
             else -> null
         }
         val isGroup = !groupName.isNullOrBlank()
@@ -98,10 +99,10 @@ object NotificationParser {
             templateClassName?.contains("InboxStyle", ignoreCase = true) == true
     }
 
-    private fun isLikelyGroupTitle(title: String, subText: String, sender: String): Boolean {
-        if (title.isBlank()) return false
-        if (title == sender) return false
-        return subText.isNotBlank() || sender.isNotBlank()
+    private fun isExplicitGroupSubText(subText: String): Boolean {
+        return subText.contains("群聊") ||
+            subText.contains("群组") ||
+            subText.contains("group chat", ignoreCase = true)
     }
 
     private fun isWechatAppTitle(value: String): Boolean {

@@ -24,6 +24,38 @@ class NotificationParserTest {
     }
 
     @Test
+    fun wechatSingleChat_timeWithColon_doesNotBecomeSender() {
+        val result = NotificationParser.parse(
+            NotificationSnapshot(
+                packageName = NotificationParser.WECHAT_PACKAGE,
+                title = "联系人甲",
+                text = "明天10:30见",
+            ),
+        )
+
+        requireNotNull(result)
+        assertEquals("联系人甲", result.sender)
+        assertEquals("明天10:30见", result.content)
+        assertFalse(result.isGroup)
+    }
+
+    @Test
+    fun wechatSingleChat_colonInBody_doesNotBecomeSender() {
+        val result = NotificationParser.parse(
+            NotificationSnapshot(
+                packageName = NotificationParser.WECHAT_PACKAGE,
+                title = "联系人甲",
+                text = "注意：带身份证",
+            ),
+        )
+
+        requireNotNull(result)
+        assertEquals("联系人甲", result.sender)
+        assertEquals("注意：带身份证", result.content)
+        assertFalse(result.isGroup)
+    }
+
+    @Test
     fun wechatGroupChat_usesConversationTitleAndSenderPrefix() {
         val result = NotificationParser.parse(
             NotificationSnapshot(
