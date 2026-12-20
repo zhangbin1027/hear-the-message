@@ -17,8 +17,11 @@ class AnnouncementCoordinator(
     private val nowMs: () -> Long = { SystemClock.elapsedRealtime() },
     private val nowMinute: () -> Int = { LocalTime.now().toSecondOfDay() / 60 },
 ) : Closeable {
-    private var enabled = true
-    private var quietHours = QuietHours()
+    private var enabled = false
+    private var quietHours = QuietHours(
+        startMinute = AnnouncementSettingsPolicy.DEFAULT_QUIET_START_MINUTE,
+        endMinute = AnnouncementSettingsPolicy.DEFAULT_QUIET_END_MINUTE,
+    )
     private var cooldownMs = AnnouncementSettingsPolicy.DEFAULT_COOLDOWN_MS
     private val lastSpokenAtMs = mutableMapOf<String, Long>()
 

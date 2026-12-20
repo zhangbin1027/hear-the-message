@@ -22,19 +22,22 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.zhangbin1027.earphoneannouncer.service.AnnouncementForegroundService
 import com.zhangbin1027.earphoneannouncer.settings.AnnouncementSettings
 import com.zhangbin1027.earphoneannouncer.settings.AnnouncementSettingsPolicy
 import com.zhangbin1027.earphoneannouncer.settings.AnnouncementSettingsRepository
 import com.zhangbin1027.earphoneannouncer.ui.theme.EarphoneAnnouncerTheme
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import java.io.IOException
 
 class MainActivity : ComponentActivity() {
     private val settingsRepository by lazy { AnnouncementSettingsRepository(applicationContext) }
@@ -60,6 +63,18 @@ private fun SettingsScreen(repository: AnnouncementSettingsRepository) {
     val settings by repository.settings.collectAsState(initial = AnnouncementSettings())
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
+    var speechRate by remember(settings.speechRate) {
+        mutableFloatStateOf(settings.speechRate)
+    }
+    var cooldownSeconds by remember(settings.cooldownMs) {
+        mutableFloatStateOf(settings.cooldownMs / 1_000f)
+    }
+    var quietStartMinute by remember(settings.quietHours.startMinute) {
+        mutableFloatStateOf(settings.quietHours.startMinute.toFloat())
+    }
+    var quietEndMinute by remember(settings.quietHours.endMinute) {
+        mutableFloatStateOf(settings.quietHours.endMinute.toFloat())
+    }
 
     Column(
         modifier = Modifier
@@ -82,14 +97,17 @@ private fun SettingsScreen(repository: AnnouncementSettingsRepository) {
         SettingSwitchRow(
             title = "开启播报",
             checked = settings.enabled,
-            onCheckedChange = { value -> scope.launch { repository.setEnabled(value) } },
+            onCheckedChange = { value ->
+                scope.launchSettingWrite { repository.setEnabled(value) }
+            },
         )
 
-        Text("语速：${"%.1f".format(settings.speechRate)}", style = MaterialTheme.typography.titleMedium)
+        Text("语速：${"%.1f".format(speechRate)}", style = MaterialTheme.typography.titleMedium)
         Slider(
-            value = settings.speechRate,
-            onValueChange = { value ->
-                scope.launch { repository.setSpeechRate(value) }
+            value = speechRate,
+            onValueChange = { value -> speechRate = value },
+            onValueChangeFinished = {
+                scope.launchSettingWrite { repository.setSpeechRate(speechRate) }
             },
             valueRange = AnnouncementSettingsPolicy.MIN_SPEECH_RATE..AnnouncementSettingsPolicy.MAX_SPEECH_RATE,
             steps = 14,
@@ -98,13 +116,16 @@ private fun SettingsScreen(repository: AnnouncementSettingsRepository) {
         Text("范围 0.5–2.0", style = MaterialTheme.typography.bodySmall)
 
         Text(
-            "同一发送人冷却：${settings.cooldownMs / 1_000} 秒",
+            "同一发送人冷却：${cooldownSeconds.toLong()} 秒",
             style = MaterialTheme.typography.titleMedium,
         )
         Slider(
-            value = settings.cooldownMs / 1_000f,
-            onValueChange = { value ->
-                scope.launch { repository.setCooldownMs(value.toLong() * 1_000L) }
+            value = cooldownSeconds,
+            onValueChange = { value -> cooldownSeconds = value },
+            onValueChangeFinished = {
+                scope.launchSettingWrite {
+                    repository.setCooldownMs(cooldownSeconds.toLong() * 1_000L)
+                }
             },
             valueRange = 0f..300f,
             steps = 59,
@@ -116,17 +137,22 @@ private fun SettingsScreen(repository: AnnouncementSettingsRepository) {
         SettingSwitchRow(
             title = "免打扰时段",
             checked = settings.quietHours.enabled,
-            onCheckedChange = { value -> scope.launch { repository.setQuietEnabled(value) } },
+            onCheckedChange = { value ->
+                scope.launchSettingWrite { repository.setQuietEnabled(value) }
+            },
         )
         Text(
-            "${formatMinute(settings.quietHours.startMinute)} – ${formatMinute(settings.quietHours.endMinute)}",
+            "${formatMinute(quietStartMinute.toInt())} – ${formatMinute(quietEndMinute.toInt())}",
             style = MaterialTheme.typography.titleMedium,
         )
         Text("开始时间", style = MaterialTheme.typography.bodySmall)
         Slider(
-            value = settings.quietHours.startMinute.toFloat(),
-            onValueChange = { value ->
-                scope.launch { repository.setQuietStartMinute(value.toInt()) }
+            value = quietStartMinute,
+            onValueChange = { value -> quietStartMinute = value },
+            onValueChangeFinished = {
+                scope.launchSettingWrite {
+                    repository.setQuietStartMinute(quietStartMinute.toInt())
+                }
             },
             valueRange = 0f..1_439f,
             steps = 1_438,
@@ -134,16 +160,19 @@ private fun SettingsScreen(repository: AnnouncementSettingsRepository) {
         )
         Text("结束时间", style = MaterialTheme.typography.bodySmall)
         Slider(
-            value = settings.quietHours.endMinute.toFloat(),
-            onValueChange = { value ->
-                scope.launch { repository.setQuietEndMinute(value.toInt()) }
+            value = quietEndMinute,
+            onValueChange = { value -> quietEndMinute = value },
+            onValueChangeFinished = {
+                scope.launchSettingWrite {
+                    repository.setQuietEndMinute(quietEndMinute.toInt())
+                }
             },
             valueRange = 0f..1_439f,
             steps = 1_438,
             modifier = Modifier.fillMaxWidth(),
         )
         if (settings.quietHours.enabled &&
-            settings.quietHours.startMinute == settings.quietHours.endMinute
+            quietStartMinute.toInt() == quietEndMinute.toInt()
         ) {
             Text(
                 text = "注意：免打扰起止时间相同，表示全天静默。",
@@ -158,6 +187,16 @@ private fun SettingsScreen(repository: AnnouncementSettingsRepository) {
             )
         }
         Spacer(Modifier.height(8.dp))
+    }
+}
+
+private fun CoroutineScope.launchSettingWrite(action: suspend () -> Unit) {
+    launch {
+        try {
+            action()
+        } catch (_: IOException) {
+            // A corrupt local DataStore must not crash the settings screen.
+        }
     }
 }
 
