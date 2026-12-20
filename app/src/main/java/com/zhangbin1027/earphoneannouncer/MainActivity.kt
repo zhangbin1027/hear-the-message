@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -31,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.zhangbin1027.earphoneannouncer.service.AnnouncementForegroundService
+import com.zhangbin1027.earphoneannouncer.settings.AppAnnouncementSettingsRepository
 import com.zhangbin1027.earphoneannouncer.settings.AnnouncementSettings
 import com.zhangbin1027.earphoneannouncer.settings.AnnouncementSettingsPolicy
 import com.zhangbin1027.earphoneannouncer.settings.AnnouncementSettingsRepository
@@ -41,6 +43,10 @@ import java.io.IOException
 
 class MainActivity : ComponentActivity() {
     private val settingsRepository by lazy { AnnouncementSettingsRepository(applicationContext) }
+    private val appSettingsRepository by lazy {
+        AppAnnouncementSettingsRepository(applicationContext)
+    }
+    private var appListRefreshToken by mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -51,15 +57,24 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background,
                 ) {
-                    SettingsScreen(settingsRepository)
+                    SettingsScreen(settingsRepository, appSettingsRepository, appListRefreshToken)
                 }
             }
         }
     }
+
+    override fun onResume() {
+        super.onResume()
+        appListRefreshToken++
+    }
 }
 
 @Composable
-private fun SettingsScreen(repository: AnnouncementSettingsRepository) {
+private fun SettingsScreen(
+    repository: AnnouncementSettingsRepository,
+    appSettingsRepository: AppAnnouncementSettingsRepository,
+    appListRefreshToken: Int,
+) {
     val settings by repository.settings.collectAsState(initial = AnnouncementSettings())
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
@@ -186,6 +201,7 @@ private fun SettingsScreen(repository: AnnouncementSettingsRepository) {
                 style = MaterialTheme.typography.bodySmall,
             )
         }
+        AppListSection(appSettingsRepository, appListRefreshToken)
         Spacer(Modifier.height(8.dp))
     }
 }
@@ -201,7 +217,7 @@ private fun CoroutineScope.launchSettingWrite(action: suspend () -> Unit) {
 }
 
 @Composable
-private fun SettingSwitchRow(
+internal fun SettingSwitchRow(
     title: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
