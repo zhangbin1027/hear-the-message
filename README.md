@@ -1,8 +1,8 @@
-# 耳机通知播报（Earphone Announcer）
+# 听见消息（Earphone Announcer）
 
 安卓小工具：手机连接蓝牙耳机或有线耳机时，收到勾选 App 的通知自动语音播报来源（如微信是谁发的消息），不用掏手机看。
 
-当前版本：**1.0.3**（`versionCode 4`）· 包名 `com.zhangbin1027.earphoneannouncer` · Kotlin + Compose · minSdk 29（Android 10+）
+当前版本：**1.0.4**（`versionCode 5`）· 包名 `com.zhangbin1027.earphoneannouncer` · Kotlin + Compose · minSdk 29（Android 10+）
 
 ## 功能
 
@@ -14,12 +14,12 @@
 
 ## 安装到手机
 
-Release 包由本地密钥签名，APK 文件名为 `earphone-announcer-1.0.3-release.apk`（构建产物在 `app/build/outputs/apk/release/app-release.apk`）。
+Release 包由本地密钥签名，APK 文件名为 `earphone-announcer-1.0.4-release.apk`（构建产物在 `app/build/outputs/apk/release/app-release.apk`）。
 
 ### 方式 A：adb 一条命令
 
 ```bash
-adb install -r earphone-announcer-1.0.3-release.apk
+adb install -r earphone-announcer-1.0.4-release.apk
 ```
 
 （手机需开启「开发者选项 → USB 调试」，首次连接在手机上允许调试授权。`-r` 表示覆盖安装，保留设置。）
@@ -41,10 +41,10 @@ adb install -r earphone-announcer-1.0.3-release.apk
 
 | 项目 | 路径（荣耀 MagicOS 8/9，版本不同以 App 内提示与兜底入口为准） |
 |---|---|
-| 通知使用权 | 设置 → 应用 → 特殊访问权限 → 通知使用权 → 找到「耳机播报」打开 |
-| 通知显示 | 设置 → 通知和状态栏 → 应用通知 → 耳机播报 → 允许通知 |
-| 电池优化白名单 | 设置 → 应用 → 特殊访问权限 → 电池优化 → 所有应用 → 耳机播报 → 不限制（部分版本在 设置 → 电池 → 应用耗电管理） |
-| 自启动与后台活动 | 设置 → 应用 → 应用启动管理 → 耳机播报 → 关闭「自动管理」→ 允许自启动 / 关联启动 / 后台活动（部分版本在 手机管家 → 应用启动管理） |
+| 通知使用权 | 设置 → 应用 → 特殊访问权限 → 通知使用权 → 找到「听见消息」打开 |
+| 通知显示 | 设置 → 通知和状态栏 → 应用通知 → 听见消息 → 允许通知 |
+| 电池优化白名单 | 设置 → 应用 → 特殊访问权限 → 电池优化 → 所有应用 → 听见消息 → 不限制（部分版本在 设置 → 电池 → 应用耗电管理） |
+| 自启动与后台活动 | 设置 → 应用 → 应用启动管理 → 听见消息 → 关闭「自动管理」→ 允许自启动 / 关联启动 / 后台活动（部分版本在 手机管家 → 应用启动管理） |
 
 MagicOS 不提供自启动状态查询，最后一项需手动确认。
 
@@ -126,6 +126,8 @@ apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
 权限清单应只有：`QUERY_ALL_PACKAGES`、`RECEIVE_BOOT_COMPLETED`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_SPECIAL_USE`、`POST_NOTIFICATIONS` 及 AndroidX 自动生成的 `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`，**不含 `INTERNET` 或任何网络权限**。
 
 ## 状态与文档
+
+版本 1.0.4 在 1.0.3 基础上，应用更名为「听见消息」（包名 `com.zhangbin1027.earphoneannouncer` 不变，与原版签名一致可覆盖安装），并更换新图标：蓝紫粉渐变底 + 白色耳机、对话气泡与声波（自适应图标前景/背景 + 各密度 PNG，含圆形图标与 Android 13 单色主题图标）。
 
 版本 1.0.3 在 1.0.2 基础上，修复微信合并摘要通知发送人解析：当所有 extras 字段都未命中（标题为「微信」）时，从 `EXTRA_TEXT`/`EXTRA_BIG_TEXT` 正文格式「发送人[表情]发来N条消息」或「发送人: 内容」提取发送人，`EXTRA_TICKER_TEXT` 同格式兜底，摘要通知不再跳过；仍无法解析时降级播报「微信发来消息」。摘要通知的发送人格式本身不含正文，`来源+内容` 模式会继续从 `EXTRA_BIG_TEXT` 多行明细（逐行提取「发送人: 内容」后的内容）或 `EXTRA_TICKER_TEXT` 补齐实际消息内容（仅内存，最多播报 40 字；`只播来源` 仍不读正文）。诊断页升级为详细日志（仅本地、不存内容）：每条已勾选通知记录包名/类别/flags/摘要分组、extras 键名+类型+字符数、ticker 长度、解析各来源命中/未命中原因、命中来源字段、content 是否存在及长度、决策结果与原因、到达→播报延迟、TTS 状态与回调；环形保留最近 200 条并支持「一键复制全部日志」。后台冻结自检：保活服务定时唤醒自检（监听断开立即重绑、TTS 引擎失效重建），决策延迟超过 1000ms 直接播报不排队（免排队重试上限 60 秒 / 20 次，超限放弃并记录 `bypass_expired`，不会长期占用队首）；权限页新增「后台冻结自检」说明，引导确认自启动与后台活动已手动开启。
 
