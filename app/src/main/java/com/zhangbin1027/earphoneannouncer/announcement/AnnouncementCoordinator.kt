@@ -82,10 +82,12 @@ class AnnouncementCoordinator(
             cooldownMs = cooldownMs,
             mode = mode,
         )
+        val contentLength = notification.content?.trim()?.takeIf { it.isNotBlank() }?.length ?: 0
         val decisionDetail = buildString {
             append(notification.packageName)
             append(" mode=").append(mode.name)
             append(" fallback=").append(notification.isFallback)
+            append(" content=").append(if (contentLength > 0) "present(len=$contentLength)" else "empty")
             append(" delayMs=").append(decisionDelayMs)
             append(" bypassQueue=").append(bypassQueue)
             when (decision) {

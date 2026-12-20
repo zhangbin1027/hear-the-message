@@ -134,7 +134,15 @@ object NotificationParser {
                 attempts += ParseAttempt("EXTRA_SUB_TEXT", "miss=group_marker")
             }
 
-            val prefix = senderContentPattern.find(text)
+            // Prefix "发送人：内容" is a single-line format. When EXTRA_BIG_TEXT holds multi-line
+            // details, let parseWechatBody handle the summary/colon lines instead of letting
+            // the greedy prefix capture following lines as content.
+            val prefixText = snapshot.text.clean().ifBlank { snapshot.bigText.clean() }
+            val prefix = if ('\n' !in prefixText && '\r' !in prefixText) {
+                senderContentPattern.find(prefixText)
+            } else {
+                null
+            }
             val prefixSender = prefix?.groupValues?.getOrNull(1).clean()
             var senderCandidate = evaluateSenderField(
                 raw = prefixSender,
@@ -142,8 +150,7 @@ object NotificationParser {
                 attempts = attempts,
             )
             val bodyMatch = if (prefix == null) {
-                tryBodyFormat(snapshot.bigText, ParseSource.EXTRA_BIG_TEXT, attempts)
-                    ?: tryBodyFormat(snapshot.text, ParseSource.EXTRA_TEXT, attempts)
+                parseWechatBody(snapshot, attempts)
             } else {
                 null
             }
@@ -210,20 +217,40 @@ object NotificationParser {
         }
 
         // 2) Sender hidden in body: "发送人[表情]发来N条消息" or "发送人: 内容".
-        tryBodyFormat(snapshot.bigText, ParseSource.EXTRA_BIG_TEXT, attempts)?.let { parsed ->
-            return wechatBodyResult(snapshot.packageName, parsed, attempts)
-        }
-        tryBodyFormat(snapshot.text, ParseSource.EXTRA_TEXT, attempts)?.let { parsed ->
-            return wechatBodyResult(snapshot.packageName, parsed, attempts)
-        }
-
-        // 3) Same formats in tickerText as the last real source before fallback.
-        tryBodyFormat(snapshot.tickerText, ParseSource.EXTRA_TICKER_TEXT, attempts)?.let { parsed ->
+        // Summary format is tried across bigText/text/ticker first so a summary sender is not
+        // shadowed by a colon-formatted detail line in EXTRA_BIG_TEXT.
+        parseWechatBody(snapshot, attempts)?.let { parsed ->
             return wechatBodyResult(snapshot.packageName, parsed, attempts)
         }
 
         // 4) Degrade: still announce a generic prompt, never skip and never read the body.
         return wechatFallback(snapshot.packageName, attempts)
+    }
+
+    /**
+     * 2a) Summary format "发送人[表情]发来N条消息" in bigText/text/ticker.
+     * 2b) Colon format "发送人: 内容" in bigText/text/ticker.
+     * Summary bodies carry no real message text, so [extractSummaryContent] fills content
+     * from EXTRA_BIG_TEXT detail lines, tickerText or MessagingStyle messages when available.
+     */
+    private fun parseWechatBody(
+        snapshot: NotificationSnapshot,
+        attempts: MutableList<ParseAttempt>,
+    ): BodySender? {
+        val fields = listOf(
+            snapshot.bigText to ParseSource.EXTRA_BIG_TEXT,
+            snapshot.text to ParseSource.EXTRA_TEXT,
+            snapshot.tickerText to ParseSource.EXTRA_TICKER_TEXT,
+        )
+        fields.forEach { (raw, source) ->
+            trySummaryFormat(raw, source, attempts)?.let { parsed ->
+                return parsed.copy(content = extractSummaryContent(snapshot, parsed.sender))
+            }
+        }
+        fields.forEach { (raw, source) ->
+            tryColonFormat(raw, source, attempts)?.let { return it }
+        }
+        return null
     }
 
     private fun evaluateSenderField(
@@ -268,7 +295,7 @@ object NotificationParser {
         attempts = attempts.toList(),
     )
 
-    private fun tryBodyFormat(
+    private fun trySummaryFormat(
         raw: String?,
         source: ParseSource,
         attempts: MutableList<ParseAttempt>,
@@ -278,7 +305,20 @@ object NotificationParser {
             attempts += ParseAttempt(source.fieldName, "miss=empty")
             return null
         }
-        val parsed = parseBodyFormat(text, source)
+        val parsed = parseSummaryBody(text, source) ?: return null
+        attempts += ParseAttempt(source.fieldName, "hit(${parsed.format})")
+        return parsed
+    }
+
+    private fun tryColonFormat(
+        raw: String?,
+        source: ParseSource,
+        attempts: MutableList<ParseAttempt>,
+    ): BodySender? {
+        val text = raw.clean()
+        // Blank fields were already logged as miss=empty by trySummaryFormat.
+        if (text.isBlank()) return null
+        val parsed = parseColonBody(text, source)
         if (parsed == null) {
             attempts += ParseAttempt(source.fieldName, "miss=no_format")
             return null
@@ -287,24 +327,77 @@ object NotificationParser {
         return parsed
     }
 
-    private fun parseBodyFormat(raw: String?, source: ParseSource): BodySender? {
-        val text = raw.clean()
-        if (text.isBlank()) return null
+    private fun parseSummaryBody(raw: String, source: ParseSource): BodySender? {
+        val firstLine = raw.clean().lines().map { it.trim() }.firstOrNull { it.isNotEmpty() }
+            ?: return null
+        val match = bodySummarySenderPattern.find(firstLine) ?: return null
+        val sender = sanitizeSender(match.groupValues.getOrNull(1)) ?: return null
+        return BodySender(sender = sender, content = null, source = source, format = "summary_body")
+    }
 
-        bodySummarySenderPattern.find(text)?.let { match ->
-            val sender = sanitizeSender(match.groupValues.getOrNull(1))
-            if (sender != null) {
-                return BodySender(sender = sender, content = null, source = source, format = "summary_body")
-            }
+    private data class ColonLine(val sender: String, val content: String?)
+
+    private fun parseColonLine(text: String): ColonLine? {
+        val match = bodyColonSenderPattern.find(text) ?: return null
+        val sender = sanitizeSender(match.groupValues.getOrNull(1)) ?: return null
+        val content = match.groupValues.getOrNull(2).clean().takeIf { it.isNotBlank() }
+        return ColonLine(sender = sender, content = content)
+    }
+
+    private fun parseColonBody(raw: String, source: ParseSource): BodySender? {
+        val lines = raw.clean().lines().map { it.trim() }.filter { it.isNotEmpty() }
+        if (lines.isEmpty()) return null
+        val first = parseColonLine(lines.first()) ?: return null
+        val content = if (lines.size > 1) {
+            extractContentFromDetailText(lines.joinToString("\n"), first.sender) ?: first.content
+        } else {
+            first.content
         }
-        bodyColonSenderPattern.find(text)?.let { match ->
-            val sender = sanitizeSender(match.groupValues.getOrNull(1))
-            val content = match.groupValues.getOrNull(2).clean().takeIf { it.isNotBlank() }
-            if (sender != null) {
-                return BodySender(sender = sender, content = content, source = source, format = "colon_body")
-            }
+        return BodySender(
+            sender = first.sender,
+            content = content,
+            source = source,
+            format = "colon_body",
+        )
+    }
+
+    /**
+     * Summary notifications ("张三[表情]发来2条消息") carry no message body. Recover the
+     * actual message text in memory from EXTRA_BIG_TEXT detail lines, then tickerText, then
+     * the latest MessagingStyle message. Never used by source-only mode or written to logs.
+     */
+    private fun extractSummaryContent(snapshot: NotificationSnapshot, senderHint: String): String? {
+        extractContentFromDetailText(snapshot.bigText, senderHint)?.let { return it }
+        extractContentFromDetailText(snapshot.tickerText, senderHint)?.let { return it }
+        val message = snapshot.messages.lastOrNull()?.text.clean()
+        if (message.isNotBlank() &&
+            message != senderHint &&
+            !isWechatAppTitle(message) &&
+            bodySummarySenderPattern.find(message) == null &&
+            !isExplicitGroupSubText(message)
+        ) {
+            return message
         }
         return null
+    }
+
+    private fun extractContentFromDetailText(raw: String?, senderHint: String?): String? {
+        val text = raw.clean()
+        if (text.isBlank()) return null
+        val pieces = mutableListOf<String>()
+        text.split('\n', '\r').forEach { rawLine ->
+            val line = rawLine.trim()
+            if (line.isEmpty()) return@forEach
+            if (bodySummarySenderPattern.find(line) != null) return@forEach
+            if (mergedCountPattern.containsMatchIn(line) && line.length <= 12) return@forEach
+            if (isWechatAppTitle(line)) return@forEach
+            if (isExplicitGroupSubText(line)) return@forEach
+            if (!senderHint.isNullOrBlank() && line == senderHint) return@forEach
+            val colon = parseColonLine(line)
+            val piece = if (colon != null) colon.content.orEmpty() else line
+            if (piece.isNotBlank()) pieces += piece
+        }
+        return pieces.joinToString("；").takeIf { it.isNotBlank() }
     }
 
     private fun sanitizeSender(raw: String?): String? {
