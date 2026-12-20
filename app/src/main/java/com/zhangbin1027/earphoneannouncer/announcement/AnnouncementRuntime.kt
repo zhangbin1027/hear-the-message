@@ -6,13 +6,23 @@ import com.zhangbin1027.earphoneannouncer.audio.EarphoneStateMonitor
 import com.zhangbin1027.earphoneannouncer.notification.ParsedNotification
 import com.zhangbin1027.earphoneannouncer.service.ForegroundServiceLifecyclePolicy
 import com.zhangbin1027.earphoneannouncer.service.ServiceLeaseState
+import com.zhangbin1027.earphoneannouncer.settings.AnnouncementSettingsRepository
 import com.zhangbin1027.earphoneannouncer.tts.TtsSpeechEngine
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 
 /** Process-local owner of the single monitor/TTS/coordinator graph. */
 object AnnouncementRuntime {
     private var leaseState = ServiceLeaseState()
     private var monitor: EarphoneStateMonitor? = null
     private var coordinator: AnnouncementCoordinator? = null
+    private var settingsScope: CoroutineScope? = null
+    private var settingsJob: Job? = null
 
     @Synchronized
     fun acquire(context: Context) {
@@ -32,6 +42,13 @@ object AnnouncementRuntime {
             createdCoordinator = AnnouncementCoordinator(createdMonitor.state, tts)
             monitor = createdMonitor
             coordinator = createdCoordinator
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+            settingsScope = scope
+            settingsJob = scope.launch {
+                AnnouncementSettingsRepository(context).settings.collectLatest { settings ->
+                    coordinator?.applySettings(settings)
+                }
+            }
         }
         leaseState = ForegroundServiceLifecyclePolicy.acquire(leaseState)
     }
@@ -40,6 +57,10 @@ object AnnouncementRuntime {
     fun release() {
         if (leaseState.references == 0) return
         if (ForegroundServiceLifecyclePolicy.shouldCloseResources(leaseState)) {
+            settingsJob?.cancel()
+            settingsJob = null
+            settingsScope?.cancel()
+            settingsScope = null
             coordinator?.close()
             coordinator = null
             monitor?.stop()

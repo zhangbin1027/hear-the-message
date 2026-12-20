@@ -1,0 +1,76 @@
+package com.zhangbin1027.earphoneannouncer.settings
+
+import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.zhangbin1027.earphoneannouncer.announcement.QuietHours
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+private val Context.announcementSettingsDataStore by preferencesDataStore(
+    name = "announcement_settings",
+)
+
+class AnnouncementSettingsRepository(context: Context) {
+    private val appContext = context.applicationContext
+
+    val settings: Flow<AnnouncementSettings> = appContext.announcementSettingsDataStore.data.map { preferences ->
+        AnnouncementSettingsPolicy.sanitize(
+            AnnouncementSettings(
+                enabled = preferences[Keys.ENABLED] ?: AnnouncementSettingsPolicy.DEFAULT_ENABLED,
+                speechRate = preferences[Keys.SPEECH_RATE]
+                    ?: AnnouncementSettingsPolicy.DEFAULT_SPEECH_RATE,
+                cooldownMs = preferences[Keys.COOLDOWN_MS]
+                    ?: AnnouncementSettingsPolicy.DEFAULT_COOLDOWN_MS,
+                quietHours = QuietHours(
+                    enabled = preferences[Keys.QUIET_ENABLED] ?: false,
+                    startMinute = AnnouncementSettingsPolicy.sanitizeMinute(
+                        preferences[Keys.QUIET_START] ?: (23 * 60),
+                    ),
+                    endMinute = AnnouncementSettingsPolicy.sanitizeMinute(
+                        preferences[Keys.QUIET_END] ?: (7 * 60),
+                    ),
+                ),
+            ),
+        )
+    }
+
+    suspend fun setEnabled(value: Boolean) = edit { it[Keys.ENABLED] = value }
+
+    suspend fun setSpeechRate(value: Float) = edit {
+        it[Keys.SPEECH_RATE] = AnnouncementSettingsPolicy.sanitizeSpeechRate(value)
+    }
+
+    suspend fun setCooldownMs(value: Long) = edit {
+        it[Keys.COOLDOWN_MS] = AnnouncementSettingsPolicy.sanitizeCooldownMs(value)
+    }
+
+    suspend fun setQuietEnabled(value: Boolean) = edit { it[Keys.QUIET_ENABLED] = value }
+
+    suspend fun setQuietStartMinute(value: Int) = edit {
+        it[Keys.QUIET_START] = AnnouncementSettingsPolicy.sanitizeMinute(value)
+    }
+
+    suspend fun setQuietEndMinute(value: Int) = edit {
+        it[Keys.QUIET_END] = AnnouncementSettingsPolicy.sanitizeMinute(value)
+    }
+
+    private suspend fun edit(
+        block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit,
+    ) {
+        appContext.announcementSettingsDataStore.edit { block(this) }
+    }
+
+    private object Keys {
+        val ENABLED = booleanPreferencesKey("enabled")
+        val SPEECH_RATE = floatPreferencesKey("speech_rate")
+        val COOLDOWN_MS = longPreferencesKey("cooldown_ms")
+        val QUIET_ENABLED = booleanPreferencesKey("quiet_enabled")
+        val QUIET_START = intPreferencesKey("quiet_start_minute")
+        val QUIET_END = intPreferencesKey("quiet_end_minute")
+    }
+}
