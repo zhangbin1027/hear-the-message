@@ -59,6 +59,7 @@ internal fun SettingsScreen(
     settings: AnnouncementSettings?,
     appSettings: AppAnnouncementSettings?,
     onOpenHelp: () -> Unit,
+    onOpenDiagnostics: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     LazyColumn(
@@ -137,6 +138,41 @@ internal fun SettingsScreen(
                         )
                         Text(
                             text = "授权步骤、播报规则、隐私说明与不播报排查",
+                            fontSize = 12.sp,
+                            color = GlassPalette.SecondaryText,
+                        )
+                    }
+                    Icon(
+                        painter = painterResource(R.drawable.ic_chevron_right),
+                        contentDescription = null,
+                        tint = GlassPalette.SecondaryText.copy(alpha = 0.65f),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+        }
+        item(key = "settings-diagnostics") {
+            GlassCard(
+                onClick = onOpenDiagnostics,
+                onClickLabel = "打开本地诊断信息",
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = "诊断信息（本地）",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = GlassPalette.Ink,
+                        )
+                        Text(
+                            text = "监听连接、最近通知是否被拦、TTS 状态；不含通知内容",
                             fontSize = 12.sp,
                             color = GlassPalette.SecondaryText,
                         )
