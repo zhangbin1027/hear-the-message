@@ -60,8 +60,9 @@ internal class AppListUiState(
     val catalog: InstalledAppCatalog,
     val scope: CoroutineScope,
     val iconCache: MutableMap<String, ImageBitmap>,
-    val refreshGate: RefreshGate,
 ) {
+    val refreshGate = RefreshGate()
+
     var entries by mutableStateOf(emptyList<InstalledAppEntry>())
     var query by mutableStateOf("")
     var showSystemApps by mutableStateOf(false)
@@ -79,7 +80,7 @@ internal fun rememberAppListUiState(
     val settings by repository.settings.collectAsState(initial = AppAnnouncementSettings())
     val scope = rememberCoroutineScope()
     val state = remember(catalog, repository, scope) {
-        AppListUiState(repository, catalog, scope, mutableMapOf(), RefreshGate())
+        AppListUiState(repository, catalog, scope, mutableMapOf())
     }
 
     // Reading the state here subscribes the whole settings column, so search/filter/selection
