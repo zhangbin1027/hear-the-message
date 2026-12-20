@@ -1,6 +1,7 @@
 package com.zhangbin1027.earphoneannouncer.notification
 
 import android.app.Notification
+import android.app.Person
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -119,8 +120,16 @@ class EarphoneNotificationListenerService : NotificationListenerService() {
         }
 
         // The parsed object is intentionally kept only for this callback; diagnostics store
-        // only technical metadata (package name / enums), never title, text or sender.
-        AnnouncementDiagnostics.record(DiagnosticCode.NOTIFICATION_PARSED, packageName)
+        // only technical metadata (package name / parse field name / enums), never title,
+        // text or sender.
+        val sourceName = parsed.sourceField?.fieldName ?: "NONE"
+        AnnouncementDiagnostics.record(
+            DiagnosticCode.NOTIFICATION_PARSED,
+            "$packageName source=$sourceName",
+        )
+        if (parsed.isFallback) {
+            AnnouncementDiagnostics.record(DiagnosticCode.SENDER_FALLBACK, packageName)
+        }
         onNotificationParsed(parsed)
     }
 
@@ -156,11 +165,10 @@ class EarphoneNotificationListenerService : NotificationListenerService() {
     private fun StatusBarNotification.toSnapshot(): NotificationSnapshot? {
         val notification = notification ?: return null
         val extras = notification.extras ?: return null
-        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
-            ?: extras.getCharSequence(Notification.EXTRA_TITLE_BIG)?.toString()
         return NotificationSnapshot(
             packageName = packageName,
-            title = title,
+            title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString(),
+            titleBig = extras.getCharSequence(Notification.EXTRA_TITLE_BIG)?.toString(),
             text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString(),
             bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString(),
             subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString(),
@@ -168,7 +176,18 @@ class EarphoneNotificationListenerService : NotificationListenerService() {
             isGroupSummary = notification.flags and Notification.FLAG_GROUP_SUMMARY != 0,
             templateClassName = extras.getString(Notification.EXTRA_TEMPLATE),
             messages = extractMessages(extras),
+            people = extractPeople(extras),
         )
+    }
+
+    private fun extractPeople(extras: Bundle): List<String> {
+        val people = runCatching {
+            @Suppress("DEPRECATION")
+            extras.getParcelableArrayList<Person>(Notification.EXTRA_PEOPLE_LIST)
+        }.getOrNull() ?: return emptyList()
+        return people.mapNotNull { person ->
+            person?.name?.toString()?.trim()?.takeIf { it.isNotBlank() }
+        }
     }
 
     private fun extractMessages(extras: Bundle): List<SnapshotMessage> {
