@@ -54,6 +54,7 @@ class TtsSpeechEngine(
         val packageName: String,
         val arrivedAtMs: Long,
         val bypassQueue: Boolean,
+        val retryCount: Int = 0,
     )
 
     private val appContext = context.applicationContext
@@ -417,7 +418,18 @@ class TtsSpeechEngine(
         cleanupExpiredCooldowns(nowMs)
         while (pending.isNotEmpty()) {
             val queued = pending.removeFirst()
-            if (!queued.bypassQueue && SpeechQueuePolicy.isExpired(queued.enqueuedAtMs, nowMs)) {
+            if (queued.bypassQueue) {
+                if (SpeechQueuePolicy.isBypassExpired(
+                        arrivedAtMs = queued.arrivedAtMs,
+                        enqueuedAtMs = queued.enqueuedAtMs,
+                        nowMs = nowMs,
+                        retryCount = queued.retryCount,
+                    )
+                ) {
+                    recordBypassExpired(queued, nowMs, "deadline")
+                    continue
+                }
+            } else if (SpeechQueuePolicy.isExpired(queued.enqueuedAtMs, nowMs)) {
                 continue
             }
 
@@ -437,9 +449,11 @@ class TtsSpeechEngine(
                     DiagnosticCode.AUDIO_FOCUS_DENIED,
                     "result=$focusResult",
                 )
-                if (queued.bypassQueue || !SpeechQueuePolicy.isExpired(queued.enqueuedAtMs, nowMs)) {
+                if (queued.bypassQueue) {
+                    requeueBypassOrDrop(queued, nowMs, "audio_focus")
+                } else if (!SpeechQueuePolicy.isExpired(queued.enqueuedAtMs, nowMs)) {
                     pending.addFirst(queued)
-                    scheduleDrainRetry(queued.enqueuedAtMs, queued.bypassQueue)
+                    scheduleDrainRetry(queued)
                 }
                 return
             }
@@ -482,27 +496,62 @@ class TtsSpeechEngine(
             AnnouncementDiagnostics.setLastUtteranceStage("speak_failed:$result")
             activeUtteranceId = null
             runCatching { audioManager.abandonAudioFocusRequest(audioFocusRequest) }
-            if (queued.bypassQueue || !SpeechQueuePolicy.isExpired(queued.enqueuedAtMs, nowMs)) {
+            if (queued.bypassQueue) {
+                requeueBypassOrDrop(queued, nowMs, "speak_failed")
+            } else if (!SpeechQueuePolicy.isExpired(queued.enqueuedAtMs, nowMs)) {
                 pending.addFirst(queued)
-                scheduleDrainRetry(queued.enqueuedAtMs, queued.bypassQueue)
+                scheduleDrainRetry(queued)
             }
             return
         }
     }
 
+    /**
+     * A bypass request is retried at most [SpeechQueuePolicy.isBypassExpired]'s limits.
+     * Past the deadline or retry cap it is dropped with a `bypass_expired` diagnostic instead
+     * of occupying the queue head forever.
+     */
     @MainThread
-    private fun scheduleDrainRetry(enqueuedAtMs: Long, bypassQueue: Boolean = false) {
-        if (closed || drainRetryScheduled) return
-        val delayMs = if (bypassQueue) {
-            DRAIN_RETRY_MS
-        } else {
-            val remainingMs = DEFAULT_PENDING_SPEECH_TTL_MS -
-                (SystemClock.elapsedRealtime() - enqueuedAtMs)
-            if (remainingMs <= 0L) return
-            minOf(DRAIN_RETRY_MS, remainingMs)
+    private fun requeueBypassOrDrop(queued: QueuedSpeech, nowMs: Long, cause: String) {
+        val next = queued.copy(retryCount = queued.retryCount + 1)
+        if (SpeechQueuePolicy.isBypassExpired(
+                arrivedAtMs = next.arrivedAtMs,
+                enqueuedAtMs = next.enqueuedAtMs,
+                nowMs = nowMs,
+                retryCount = next.retryCount,
+            )
+        ) {
+            recordBypassExpired(next, nowMs, cause)
+            return
         }
+        pending.addFirst(next)
+        scheduleDrainRetry(next)
+    }
+
+    @MainThread
+    private fun recordBypassExpired(queued: QueuedSpeech, nowMs: Long, cause: String) {
+        val baselineMs = if (queued.arrivedAtMs > 0L) queued.arrivedAtMs else queued.enqueuedAtMs
+        val waitMs = (nowMs - baselineMs).coerceAtLeast(0L)
+        AnnouncementDiagnostics.record(
+            DiagnosticCode.BYPASS_EXPIRED,
+            "${queued.packageName.ifBlank { "unknown" }} reason=bypass_expired " +
+                "waitMs=$waitMs retries=${queued.retryCount} cause=$cause",
+        )
+    }
+
+    @MainThread
+    private fun scheduleDrainRetry(queued: QueuedSpeech) {
+        if (closed || drainRetryScheduled) return
+        val nowMs = SystemClock.elapsedRealtime()
+        val remainingMs = if (queued.bypassQueue) {
+            val baselineMs = if (queued.arrivedAtMs > 0L) queued.arrivedAtMs else queued.enqueuedAtMs
+            DEFAULT_BYPASS_MAX_WAIT_MS - (nowMs - baselineMs)
+        } else {
+            DEFAULT_PENDING_SPEECH_TTL_MS - (nowMs - queued.enqueuedAtMs)
+        }
+        if (remainingMs <= 0L) return
         drainRetryScheduled = true
-        mainHandler.postDelayed(drainRetryRunnable, delayMs)
+        mainHandler.postDelayed(drainRetryRunnable, minOf(DRAIN_RETRY_MS, remainingMs))
     }
 
     @MainThread

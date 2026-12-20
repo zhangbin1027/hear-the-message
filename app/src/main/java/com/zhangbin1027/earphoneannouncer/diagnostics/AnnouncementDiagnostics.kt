@@ -45,6 +45,7 @@ enum class DiagnosticCode(val label: String, val severity: DiagnosticSeverity) {
     SPEAK_QUEUED("已进入播报队列", DiagnosticSeverity.OK),
     SPEAK_REJECTED("播报队列拒绝", DiagnosticSeverity.WARN),
     SPEAK_DIRECT_BYPASS("决策延迟超阈值，直接播报不排队", DiagnosticSeverity.WARN),
+    BYPASS_EXPIRED("直播免排队超时/重试超限，已放弃", DiagnosticSeverity.WARN),
     SPEAK_LATENCY("播报提交时间差（通知到达→TTS提交）", DiagnosticSeverity.INFO),
     CHIME_PLAYED("提示音已播放", DiagnosticSeverity.OK),
     CHIME_FAILED("提示音播放失败", DiagnosticSeverity.WARN),
