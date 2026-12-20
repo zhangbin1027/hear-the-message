@@ -1,0 +1,64 @@
+package com.zhangbin1027.earphoneannouncer.announcement
+
+import android.os.SystemClock
+import com.zhangbin1027.earphoneannouncer.audio.EarphoneConnection
+import com.zhangbin1027.earphoneannouncer.notification.ParsedNotification
+import com.zhangbin1027.earphoneannouncer.tts.TtsSpeechEngine
+import kotlinx.coroutines.flow.StateFlow
+import java.io.Closeable
+import java.time.LocalTime
+
+/** Connects parsed notifications to the local TTS engine without persisting message content. */
+class AnnouncementCoordinator(
+    private val earphoneState: StateFlow<EarphoneConnection>,
+    private val ttsEngine: TtsSpeechEngine,
+    private val nowMs: () -> Long = { SystemClock.elapsedRealtime() },
+    private val nowMinute: () -> Int = { LocalTime.now().toSecondOfDay() / 60 },
+) : Closeable {
+    private var enabled = true
+    private var quietHours = QuietHours()
+    private val lastSpokenAtMs = mutableMapOf<String, Long>()
+
+    fun setEnabled(value: Boolean) {
+        enabled = value
+        ttsEngine.setEnabled(value)
+    }
+
+    fun setQuietHours(value: QuietHours) {
+        quietHours = value
+    }
+
+    fun onNotification(notification: ParsedNotification) {
+        val timestamp = nowMs()
+        val decision = AnnouncementDecisionPolicy.decide(
+            notification = notification,
+            earphoneConnection = earphoneState.value,
+            enabled = enabled,
+            nowMinute = nowMinute(),
+            quietHours = quietHours,
+            nowMs = timestamp,
+            lastSpokenAtMs = lastSpokenAtMs[notification.sender ?: notification.groupName],
+        )
+        if (decision !is AnnouncementDecision.Speak) return
+
+        ttsEngine.enqueue(decision.request, timestamp)
+    }
+
+    /** Called by TTS only after TextToSpeech.speak() returns SUCCESS. */
+    fun recordSpeechStarted(requestSender: String, timestampMs: Long) {
+        lastSpokenAtMs[requestSender] = timestampMs
+        cleanupExpired(timestampMs)
+    }
+
+    private fun cleanupExpired(now: Long) {
+        val iterator = lastSpokenAtMs.entries.iterator()
+        while (iterator.hasNext()) {
+            if (now - iterator.next().value >= 30_000L) iterator.remove()
+        }
+    }
+
+    override fun close() {
+        ttsEngine.close()
+        lastSpokenAtMs.clear()
+    }
+}

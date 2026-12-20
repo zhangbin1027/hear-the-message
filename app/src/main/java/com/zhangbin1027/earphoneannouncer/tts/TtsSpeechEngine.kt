@@ -31,6 +31,7 @@ class TtsSpeechEngine(
     context: Context,
     private val earphoneState: StateFlow<EarphoneConnection>,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+    private val onSpeechStarted: (SpeechRequest, Long) -> Unit = { _, _ -> },
 ) : Closeable {
     private companion object {
         const val MIN_SPEECH_RATE = 0.5f
@@ -203,6 +204,7 @@ class TtsSpeechEngine(
             if (result == TextToSpeech.SUCCESS) {
                 // Cooldown starts only once TTS has accepted the request.
                 lastSpokenAtMs[queued.request.sender] = nowMs
+                onSpeechStarted(queued.request, nowMs)
                 return
             }
             finishUtterance(utteranceId)
