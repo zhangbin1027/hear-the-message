@@ -128,6 +128,35 @@ class AnnouncementDecisionPolicyTest {
     }
 
     @Test
+    fun wechatSummaryWithDetailContent_sourceAndContentMode_speaksSenderAndContent() {
+        val parsed = NotificationParser.parse(
+            com.zhangbin1027.earphoneannouncer.notification.NotificationSnapshot(
+                packageName = NotificationParser.WECHAT_PACKAGE,
+                title = "微信",
+                text = "张三[表情]发来2条消息",
+                bigText = "张三: 明天下午开会",
+            ),
+        )
+        requireNotNull(parsed)
+        assertEquals(
+            AnnouncementDecision.Speak(
+                SpeechRequest("张三", "张三 发来微信消息，明天下午开会"),
+            ),
+            decide(
+                parsed,
+                EarphoneConnection.BLUETOOTH,
+                mode = AppAnnouncementMode.SOURCE_AND_CONTENT,
+            ),
+        )
+        assertEquals(
+            AnnouncementDecision.Speak(
+                SpeechRequest("张三", "张三 发来微信消息"),
+            ),
+            decide(parsed, EarphoneConnection.BLUETOOTH, mode = AppAnnouncementMode.SOURCE_ONLY),
+        )
+    }
+
+    @Test
     fun wechatFallback_speaksGenericPromptWithoutReadingBody() {
         val fallback = wechat.copy(
             sender = "微信",

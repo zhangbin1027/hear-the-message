@@ -166,9 +166,11 @@ class EarphoneNotificationListenerService : NotificationListenerService() {
         // only technical metadata (package name / parse field name / enums), never title,
         // text or sender.
         val sourceName = parsed.sourceField?.fieldName ?: "NONE"
+        val contentLength = parsed.content?.trim()?.takeIf { it.isNotBlank() }?.length ?: 0
         AnnouncementDiagnostics.record(
             DiagnosticCode.NOTIFICATION_PARSED,
-            "$packageName source=$sourceName",
+            "$packageName source=$sourceName " +
+                "content=${if (contentLength > 0) "present(len=$contentLength)" else "empty"}",
         )
         if (parsed.isFallback) {
             AnnouncementDiagnostics.record(DiagnosticCode.SENDER_FALLBACK, packageName)
