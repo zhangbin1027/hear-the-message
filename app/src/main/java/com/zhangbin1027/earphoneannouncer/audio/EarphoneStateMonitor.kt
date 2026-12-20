@@ -61,9 +61,5 @@ class EarphoneStateMonitor(
         override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
             refresh()
         }
-
-        override fun onAudioDevicesUpdated(updatedDevices: Array<out AudioDeviceInfo>) {
-            refresh()
-        }
     }
 }
