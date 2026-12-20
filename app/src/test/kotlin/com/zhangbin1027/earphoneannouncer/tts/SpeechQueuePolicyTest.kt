@@ -66,4 +66,10 @@ class SpeechQueuePolicyTest {
         )
         assertEquals(listOf(third, SpeechRequest("丁", "丁")), queue)
     }
+
+    @Test
+    fun pendingSpeechExpiresAtTtlBoundary() {
+        assertEquals(false, SpeechQueuePolicy.isExpired(1_000L, 15_999L))
+        assertEquals(true, SpeechQueuePolicy.isExpired(1_000L, 16_000L))
+    }
 }

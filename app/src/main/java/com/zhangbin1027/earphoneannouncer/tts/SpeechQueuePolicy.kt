@@ -2,6 +2,7 @@ package com.zhangbin1027.earphoneannouncer.tts
 
 const val DEFAULT_SAME_SENDER_COOLDOWN_MS = 30_000L
 const val DEFAULT_MAX_PENDING_SPEECHES = 32
+const val DEFAULT_PENDING_SPEECH_TTL_MS = 15_000L
 
 data class SpeechRequest(
     val sender: String,
@@ -17,6 +18,12 @@ enum class SpeechAdmission {
 
 /** Pure admission policy; it does not inspect Android state or persist notification content. */
 object SpeechQueuePolicy {
+    fun isExpired(
+        enqueuedAtMs: Long,
+        nowMs: Long,
+        ttlMs: Long = DEFAULT_PENDING_SPEECH_TTL_MS,
+    ): Boolean = nowMs - enqueuedAtMs >= ttlMs
+
     fun admit(
         request: SpeechRequest,
         enabled: Boolean,
