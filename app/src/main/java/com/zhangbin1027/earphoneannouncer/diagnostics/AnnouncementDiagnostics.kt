@@ -255,7 +255,7 @@ fun buildDiagnosticsSummary(
     state: DiagnosticsState,
     listenerAccessGranted: Boolean,
 ): String = buildString {
-    appendLine("耳机播报诊断日志（仅本机技术状态，不含通知内容）")
+    appendLine("听见消息诊断日志（仅本机技术状态，不含通知内容）")
     appendLine("通知使用权: ${if (listenerAccessGranted) "已授权" else "未授权"}")
     appendLine("监听连接: ${if (state.listenerConnected) "已连接" else "未连接"}")
     appendLine("保活服务: ${if (state.foregroundServiceRunning) "运行中" else "未运行"}")

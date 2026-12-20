@@ -83,7 +83,7 @@ internal fun HelpScreen(
                         color = GlassPalette.Ink,
                     )
                     Text(
-                        text = "耳机播报 $APP_VERSION_NAME · 纯本地不联网",
+                        text = "听见消息 $APP_VERSION_NAME · 纯本地不联网",
                         fontSize = 12.sp,
                         color = GlassPalette.SecondaryText,
                     )

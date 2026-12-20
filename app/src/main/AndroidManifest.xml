@@ -12,7 +12,7 @@
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
-        android:roundIcon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.EarphoneAnnouncer">
         <activity
@@ -38,7 +38,7 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="本地耳机通知播报服务，用于在开机后恢复通知监听与耳机播报" />
+                android:value="本地听见消息通知播报服务，用于在开机后恢复通知监听与耳机播报" />
         </service>
         <receiver
             android:name=".service.AnnouncementBootReceiver"
