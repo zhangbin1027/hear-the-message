@@ -2,7 +2,7 @@
 
 安卓小工具：手机连接蓝牙耳机或有线耳机时，收到勾选 App 的通知自动语音播报来源（如微信是谁发的消息），不用掏手机看。
 
-当前版本：**1.0.1**（`versionCode 2`）· 包名 `com.zhangbin1027.earphoneannouncer` · Kotlin + Compose · minSdk 29（Android 10+）
+当前版本：**1.0.2**（`versionCode 3`）· 包名 `com.zhangbin1027.earphoneannouncer` · Kotlin + Compose · minSdk 29（Android 10+）
 
 ## 功能
 
@@ -14,12 +14,12 @@
 
 ## 安装到手机
 
-Release 包由本地密钥签名，APK 文件名为 `earphone-announcer-1.0.1-release.apk`（构建产物在 `app/build/outputs/apk/release/app-release.apk`）。
+Release 包由本地密钥签名，APK 文件名为 `earphone-announcer-1.0.2-release.apk`（构建产物在 `app/build/outputs/apk/release/app-release.apk`）。
 
 ### 方式 A：adb 一条命令
 
 ```bash
-adb install -r earphone-announcer-1.0.1-release.apk
+adb install -r earphone-announcer-1.0.2-release.apk
 ```
 
 （手机需开启「开发者选项 → USB 调试」，首次连接在手机上允许调试授权。`-r` 表示覆盖安装，保留设置。）
@@ -127,7 +127,7 @@ apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
 
 ## 状态与文档
 
-版本 1.0.1 在 1.0.0（核心功能、液态玻璃四页 UI、MagicOS 权限引导与使用说明）基础上，修复锁屏/后台监听重连、前台保活可见性与 TTS 后台重试，并在「设置 → 诊断信息（本地）」加入仅内存的诊断页（不记录通知正文）。方案与决策见 [docs/PLAN.md](docs/PLAN.md)、[docs/TASKS.md](docs/TASKS.md)、[docs/DECISIONS.md](docs/DECISIONS.md)。
+版本 1.0.2 在 1.0.1（核心功能、液态玻璃四页 UI、MagicOS 权限引导与使用说明、锁屏后台监听/TTS 重试修复与本地诊断页）基础上，完善微信通知发送人解析：依次尝试 `EXTRA_TITLE`、`EXTRA_TITLE_BIG`、`EXTRA_SUB_TEXT`、`EXTRA_CONVERSATION_TITLE`、`MessagingStyle.senderPerson.name`、`EXTRA_PEOPLE_LIST`，仍无法解析时降级播报「微信发来消息」，并在诊断页记录解析来源字段名（仅字段名、不含内容）。方案与决策见 [docs/PLAN.md](docs/PLAN.md)、[docs/TASKS.md](docs/TASKS.md)、[docs/DECISIONS.md](docs/DECISIONS.md)。
 
 ## 目标设备
 
