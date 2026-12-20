@@ -1,0 +1,449 @@
+package com.zhangbin1027.earphoneannouncer.ui.screens
+
+import android.os.SystemClock
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.graphics.drawable.toBitmap
+import com.zhangbin1027.earphoneannouncer.R
+import com.zhangbin1027.earphoneannouncer.apps.AppListItem
+import com.zhangbin1027.earphoneannouncer.apps.InstalledAppCatalog
+import com.zhangbin1027.earphoneannouncer.apps.InstalledAppEntry
+import com.zhangbin1027.earphoneannouncer.apps.InstalledAppPolicy
+import com.zhangbin1027.earphoneannouncer.settings.AppAnnouncementMode
+import com.zhangbin1027.earphoneannouncer.settings.AppAnnouncementSettings
+import com.zhangbin1027.earphoneannouncer.settings.AppAnnouncementSettingsRepository
+import com.zhangbin1027.earphoneannouncer.ui.displayName
+import com.zhangbin1027.earphoneannouncer.ui.launchSettingWrite
+import com.zhangbin1027.earphoneannouncer.ui.theme.GlassCard
+import com.zhangbin1027.earphoneannouncer.ui.theme.GlassPalette
+import com.zhangbin1027.earphoneannouncer.ui.theme.glassSwitchColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+private const val REFRESH_THROTTLE_MS = 5_000L
+private const val ICON_BITMAP_SIZE = 96
+
+@Composable
+internal fun AppsScreen(
+    repository: AppAnnouncementSettingsRepository,
+    appSettings: AppAnnouncementSettings?,
+    refreshToken: Int,
+) {
+    val context = LocalContext.current
+    val catalog = remember(context) { InstalledAppCatalog(context) }
+    val scope = rememberCoroutineScope()
+    val iconCache = remember { mutableMapOf<String, ImageBitmap>() }
+    var entries by remember { mutableStateOf<List<InstalledAppEntry>?>(null) }
+    var loadFailed by remember { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var showSystemApps by rememberSaveable { mutableStateOf(false) }
+    var lastRefreshMs by remember { mutableStateOf(0L) }
+
+    LaunchedEffect(refreshToken) {
+        val now = SystemClock.elapsedRealtime()
+        if (entries != null && now - lastRefreshMs < REFRESH_THROTTLE_MS) return@LaunchedEffect
+        lastRefreshMs = now
+        // A failed enumeration leaves the previous list untouched and skips the cleanup below.
+        val loaded = withContext(Dispatchers.Default) {
+            runCatching { catalog.load() }.getOrNull()
+        }
+        loadFailed = loaded == null
+        entries = loaded ?: emptyList()
+        if (loaded != null) {
+            repository.removeUninstalledPackages(catalog.installedLaunchablePackages(loaded))
+        }
+    }
+
+    val selectedPackages = appSettings?.selectedPackages
+    val loadedEntries = entries
+    val visibleApps = remember(loadedEntries, query, showSystemApps, selectedPackages, catalog) {
+        if (loadedEntries == null || selectedPackages == null) {
+            emptyList()
+        } else {
+            InstalledAppPolicy.filterAndSort(
+                apps = loadedEntries.map { it.toListItem() },
+                selectedPackages = selectedPackages,
+                query = query,
+                showSystemApps = showSystemApps,
+                ownPackageName = catalog.ownPackageName(),
+            )
+        }
+    }
+    val loading = loadedEntries == null || selectedPackages == null
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 140.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item(key = "apps-header") {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "应用",
+                    fontSize = 30.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = GlassPalette.Ink,
+                )
+                Text(
+                    text = "勾选需要播报的应用，默认已预选微信",
+                    fontSize = 14.sp,
+                    color = GlassPalette.SecondaryText,
+                )
+            }
+        }
+        item(key = "apps-search") {
+            SearchField(query = query, onQueryChange = { query = it })
+        }
+        item(key = "apps-system-filter") {
+            SystemFilterCard(
+                showSystemApps = showSystemApps,
+                onToggle = { showSystemApps = it },
+            )
+        }
+        when {
+            loading -> item(key = "apps-loading") {
+                MessageCard("正在读取已安装应用…")
+            }
+            loadFailed -> item(key = "apps-failed") {
+                MessageCard("读取应用列表失败，请稍后返回重试。")
+            }
+            visibleApps.isEmpty() -> item(key = "apps-empty") {
+                MessageCard(
+                    if (query.isBlank()) {
+                        "没有可显示的应用"
+                    } else {
+                        "没有匹配「${query.trim()}」的应用"
+                    },
+                )
+            }
+            else -> items(visibleApps, key = { it.packageName }) { app ->
+                AppRow(
+                    item = app,
+                    catalog = catalog,
+                    iconCache = iconCache,
+                    selected = app.packageName in (selectedPackages ?: emptySet()),
+                    mode = appSettings?.modeFor(app.packageName) ?: AppAnnouncementMode.SOURCE_ONLY,
+                    onSelectedChange = { selected ->
+                        scope.launchSettingWrite {
+                            repository.setSelected(app.packageName, selected)
+                        }
+                    },
+                    onModeChange = { mode ->
+                        val wasSelected = app.packageName in (selectedPackages ?: emptySet())
+                        scope.launchSettingWrite {
+                            repository.setMode(app.packageName, mode)
+                            if (!wasSelected) repository.setSelected(app.packageName, true)
+                        }
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+) {
+    GlassCard(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_search),
+                contentDescription = null,
+                tint = GlassPalette.SecondaryText,
+                modifier = Modifier.size(20.dp),
+            )
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (query.isEmpty()) {
+                    Text(
+                        text = "搜索应用名称或包名",
+                        color = GlassPalette.SecondaryText.copy(alpha = 0.75f),
+                        fontSize = 15.sp,
+                    )
+                }
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics { contentDescription = "搜索应用名称或包名" },
+                    singleLine = true,
+                    textStyle = TextStyle(fontSize = 15.sp, color = GlassPalette.Ink),
+                    cursorBrush = SolidColor(GlassPalette.Primary),
+                )
+            }
+            if (query.isNotEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .clickable(role = Role.Button, onClickLabel = "清除搜索") {
+                            onQueryChange("")
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_close),
+                        contentDescription = "清除搜索",
+                        tint = GlassPalette.SecondaryText,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SystemFilterCard(
+    showSystemApps: Boolean,
+    onToggle: (Boolean) -> Unit,
+) {
+    GlassCard(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = "显示系统应用",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = GlassPalette.Ink,
+                )
+                Text(
+                    text = "默认隐藏系统应用，开启后一并显示",
+                    fontSize = 12.sp,
+                    color = GlassPalette.SecondaryText,
+                )
+            }
+            Switch(
+                checked = showSystemApps,
+                onCheckedChange = onToggle,
+                colors = glassSwitchColors(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun MessageCard(text: String) {
+    GlassCard {
+        Text(
+            text = text,
+            fontSize = 14.sp,
+            color = GlassPalette.SecondaryText,
+        )
+    }
+}
+
+@Composable
+private fun AppRow(
+    item: AppListItem,
+    catalog: InstalledAppCatalog,
+    iconCache: MutableMap<String, ImageBitmap>,
+    selected: Boolean,
+    mode: AppAnnouncementMode,
+    onSelectedChange: (Boolean) -> Unit,
+    onModeChange: (AppAnnouncementMode) -> Unit,
+) {
+    var modeMenuExpanded by remember { mutableStateOf(false) }
+
+    GlassCard(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            AppIcon(item = item, catalog = catalog, iconCache = iconCache)
+            Box(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(
+                            onClickLabel = "选择 ${item.label} 的播报模式",
+                            role = Role.Button,
+                        ) {
+                            modeMenuExpanded = true
+                        }
+                        .padding(vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = item.label,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = GlassPalette.Ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (selected) {
+                        Text(
+                            text = mode.displayName(),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = GlassPalette.Primary,
+                        )
+                    } else {
+                        Text(
+                            text = item.packageName,
+                            fontSize = 11.sp,
+                            color = GlassPalette.SecondaryText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                DropdownMenu(
+                    expanded = modeMenuExpanded,
+                    onDismissRequest = { modeMenuExpanded = false },
+                ) {
+                    AppAnnouncementMode.entries.forEach { option ->
+                        DropdownMenuItem(
+                            text = { Text(option.displayName()) },
+                            leadingIcon = {
+                                if (selected && option == mode) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_check),
+                                        contentDescription = "当前模式",
+                                        tint = GlassPalette.Primary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            },
+                            onClick = {
+                                modeMenuExpanded = false
+                                onModeChange(option)
+                            },
+                        )
+                    }
+                }
+            }
+            Switch(
+                checked = selected,
+                onCheckedChange = onSelectedChange,
+                colors = glassSwitchColors(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun AppIcon(
+    item: AppListItem,
+    catalog: InstalledAppCatalog,
+    iconCache: MutableMap<String, ImageBitmap>,
+) {
+    val bitmap by produceState<ImageBitmap?>(
+        initialValue = iconCache[item.packageName],
+        key1 = item.packageName,
+        key2 = catalog,
+    ) {
+        if (value == null) {
+            val decoded = withContext(Dispatchers.Default) {
+                catalog.loadIcon(item.packageName)?.let { drawable ->
+                    runCatching {
+                        drawable.toBitmap(width = ICON_BITMAP_SIZE, height = ICON_BITMAP_SIZE)
+                            .asImageBitmap()
+                    }.getOrNull()
+                }
+            }
+            // Touched on main after the background decode returns.
+            if (decoded != null) iconCache[item.packageName] = decoded
+            value = decoded
+        }
+    }
+    val loaded = bitmap
+    if (loaded != null) {
+        Image(
+            bitmap = loaded,
+            contentDescription = "${item.label} 图标",
+            modifier = Modifier
+                .size(46.dp)
+                .clip(RoundedCornerShape(13.dp)),
+        )
+    } else {
+        // Monogram fallback while loading or if an app exposes no icon; never a fake square.
+        Box(
+            modifier = Modifier
+                .size(46.dp)
+                .clip(CircleShape)
+                .background(GlassPalette.Primary.copy(alpha = 0.12f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = item.label.take(1),
+                color = GlassPalette.Primary,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+    }
+}
+
+private fun InstalledAppEntry.toListItem(): AppListItem = AppListItem(
+    packageName = packageName,
+    label = label,
+    isSystemApp = isSystemApp,
+)
