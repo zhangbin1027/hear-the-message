@@ -88,7 +88,16 @@ object AnnouncementDecisionPolicy {
             return AnnouncementDecision.Chime(sender = source)
         }
 
-        val suffix = if (notification.packageName == NotificationParser.WECHAT_PACKAGE) {
+        val isWechat = notification.packageName == NotificationParser.WECHAT_PACKAGE
+        if (notification.isFallback) {
+            // Sender could not be parsed: still announce a generic prompt, never the body.
+            val utterance = if (isWechat) "微信发来消息" else "$source 发来消息"
+            return AnnouncementDecision.Speak(
+                SpeechRequest(sender = source, utterance = utterance),
+            )
+        }
+
+        val suffix = if (isWechat) {
             "发来微信消息"
         } else {
             "发来消息"
