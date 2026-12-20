@@ -4,13 +4,30 @@ import android.app.Notification
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import com.zhangbin1027.earphoneannouncer.announcement.AnnouncementRuntime
+import com.zhangbin1027.earphoneannouncer.settings.AppAnnouncementSettingsRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 
 class EarphoneNotificationListenerService : NotificationListenerService() {
     private val packageFilter = NotificationPackageFilter()
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     override fun onCreate() {
         super.onCreate()
         AnnouncementRuntime.acquire(this)
+        serviceScope.launch {
+            AppAnnouncementSettingsRepository(this@EarphoneNotificationListenerService)
+                .settings
+                .collectLatest { settings ->
+                    // The first snapshot both opens the package gate and feeds the decision layer.
+                    packageFilter.updateSelectedPackages(settings.selectedPackages)
+                    AnnouncementRuntime.applyAppSettings(settings)
+                }
+        }
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
@@ -27,6 +44,7 @@ class EarphoneNotificationListenerService : NotificationListenerService() {
     override fun onNotificationRemoved(sbn: StatusBarNotification) = Unit
 
     override fun onDestroy() {
+        serviceScope.cancel()
         AnnouncementRuntime.release()
         super.onDestroy()
     }

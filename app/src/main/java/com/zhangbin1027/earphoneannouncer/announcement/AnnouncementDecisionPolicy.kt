@@ -3,7 +3,11 @@ package com.zhangbin1027.earphoneannouncer.announcement
 import com.zhangbin1027.earphoneannouncer.audio.EarphoneConnection
 import com.zhangbin1027.earphoneannouncer.notification.NotificationParser
 import com.zhangbin1027.earphoneannouncer.notification.ParsedNotification
+import com.zhangbin1027.earphoneannouncer.settings.AppAnnouncementMode
 import com.zhangbin1027.earphoneannouncer.tts.SpeechRequest
+
+/** Upper bound for the in-memory content digest used by SOURCE_AND_CONTENT. */
+const val MAX_SPOKEN_CONTENT_CHARS = 40
 
 /** A configurable daily quiet interval expressed as minutes after midnight. */
 data class QuietHours(
@@ -23,6 +27,9 @@ data class QuietHours(
 
 sealed interface AnnouncementDecision {
     data class Speak(val request: SpeechRequest) : AnnouncementDecision
+
+    /** Local chime only. No notification text is turned into speech or stored. */
+    data class Chime(val sender: String) : AnnouncementDecision
 
     enum class SkipReason {
         DISABLED,
@@ -57,6 +64,7 @@ object AnnouncementDecisionPolicy {
         nowMs: Long,
         lastSpokenAtMs: Long?,
         cooldownMs: Long = com.zhangbin1027.earphoneannouncer.tts.DEFAULT_SAME_SENDER_COOLDOWN_MS,
+        mode: AppAnnouncementMode = AppAnnouncementMode.SOURCE_ONLY,
     ): AnnouncementDecision {
         if (!enabled) return AnnouncementDecision.Skip(AnnouncementDecision.SkipReason.DISABLED)
         if (earphoneConnection == EarphoneConnection.NONE) {
@@ -75,14 +83,27 @@ object AnnouncementDecisionPolicy {
             return AnnouncementDecision.Skip(AnnouncementDecision.SkipReason.COOLDOWN)
         }
 
+        // SOUND_ONLY never builds an utterance, so the message body cannot leak into TTS or logs.
+        if (mode == AppAnnouncementMode.SOUND_ONLY) {
+            return AnnouncementDecision.Chime(sender = source)
+        }
+
         val suffix = if (notification.packageName == NotificationParser.WECHAT_PACKAGE) {
             "发来微信消息"
         } else {
             "发来消息"
         }
+        val content = if (mode == AppAnnouncementMode.SOURCE_AND_CONTENT) {
+            notification.content
+                ?.trim()
+                ?.takeIf { it.isNotBlank() }
+                ?.take(MAX_SPOKEN_CONTENT_CHARS)
+        } else {
+            null
+        }
+        val utterance = if (content == null) "$source $suffix" else "$source $suffix，$content"
         return AnnouncementDecision.Speak(
-            SpeechRequest(sender = source, utterance = "$source $suffix"),
+            SpeechRequest(sender = source, utterance = utterance),
         )
     }
-
 }
