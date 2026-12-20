@@ -2,7 +2,7 @@
 
 安卓小工具：手机连接蓝牙耳机或有线耳机时，收到勾选 App 的通知自动语音播报来源（如微信是谁发的消息），不用掏手机看。
 
-当前版本：**1.0.2**（`versionCode 3`）· 包名 `com.zhangbin1027.earphoneannouncer` · Kotlin + Compose · minSdk 29（Android 10+）
+当前版本：**1.0.3**（`versionCode 4`）· 包名 `com.zhangbin1027.earphoneannouncer` · Kotlin + Compose · minSdk 29（Android 10+）
 
 ## 功能
 
@@ -14,12 +14,12 @@
 
 ## 安装到手机
 
-Release 包由本地密钥签名，APK 文件名为 `earphone-announcer-1.0.2-release.apk`（构建产物在 `app/build/outputs/apk/release/app-release.apk`）。
+Release 包由本地密钥签名，APK 文件名为 `earphone-announcer-1.0.3-release.apk`（构建产物在 `app/build/outputs/apk/release/app-release.apk`）。
 
 ### 方式 A：adb 一条命令
 
 ```bash
-adb install -r earphone-announcer-1.0.2-release.apk
+adb install -r earphone-announcer-1.0.3-release.apk
 ```
 
 （手机需开启「开发者选项 → USB 调试」，首次连接在手机上允许调试授权。`-r` 表示覆盖安装，保留设置。）
@@ -127,7 +127,7 @@ apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
 
 ## 状态与文档
 
-版本 1.0.2 在 1.0.1（核心功能、液态玻璃四页 UI、MagicOS 权限引导与使用说明、锁屏后台监听/TTS 重试修复与本地诊断页）基础上，完善微信通知发送人解析：依次尝试 `EXTRA_TITLE`、`EXTRA_TITLE_BIG`、`EXTRA_SUB_TEXT`、`EXTRA_CONVERSATION_TITLE`、`MessagingStyle.senderPerson.name`、`EXTRA_PEOPLE_LIST`，仍无法解析时降级播报「微信发来消息」，并在诊断页记录解析来源字段名（仅字段名、不含内容）。方案与决策见 [docs/PLAN.md](docs/PLAN.md)、[docs/TASKS.md](docs/TASKS.md)、[docs/DECISIONS.md](docs/DECISIONS.md)。
+版本 1.0.3 在 1.0.2 基础上，修复微信合并摘要通知发送人解析：当所有 extras 字段都未命中（标题为「微信」）时，从 `EXTRA_TEXT`/`EXTRA_BIG_TEXT` 正文格式「发送人[表情]发来N条消息」或「发送人: 内容」提取发送人，`EXTRA_TICKER_TEXT` 同格式兜底，摘要通知不再跳过；仍无法解析时降级播报「微信发来消息」。摘要通知的发送人格式本身不含正文，`来源+内容` 模式会继续从 `EXTRA_BIG_TEXT` 多行明细（逐行提取「发送人: 内容」后的内容）或 `EXTRA_TICKER_TEXT` 补齐实际消息内容（仅内存，最多播报 40 字；`只播来源` 仍不读正文）。诊断页升级为详细日志（仅本地、不存内容）：每条已勾选通知记录包名/类别/flags/摘要分组、extras 键名+类型+字符数、ticker 长度、解析各来源命中/未命中原因、命中来源字段、content 是否存在及长度、决策结果与原因、到达→播报延迟、TTS 状态与回调；环形保留最近 200 条并支持「一键复制全部日志」。后台冻结自检：保活服务定时唤醒自检（监听断开立即重绑、TTS 引擎失效重建），决策延迟超过 1000ms 直接播报不排队（免排队重试上限 60 秒 / 20 次，超限放弃并记录 `bypass_expired`，不会长期占用队首）；权限页新增「后台冻结自检」说明，引导确认自启动与后台活动已手动开启。方案与决策见 [docs/PLAN.md](docs/PLAN.md)、[docs/TASKS.md](docs/TASKS.md)、[docs/DECISIONS.md](docs/DECISIONS.md)。
 
 ## 目标设备
 

@@ -31,7 +31,10 @@ class DiagnosticsBufferTest {
 
     @Test
     fun detailSanitizesNewlinesAndTruncates() {
-        buffer.append(DiagnosticCode.TTS_INIT_RETRY, "line1\nline2\r" + "x".repeat(200))
+        buffer.append(
+            DiagnosticCode.TTS_INIT_RETRY,
+            "line1\nline2\r" + "x".repeat(DiagnosticsBuffer.MAX_DETAIL_CHARS + 20),
+        )
         val detail = buffer.state.events.single().detail
         assertFalse(detail.contains('\n'))
         assertFalse(detail.contains('\r'))
@@ -142,5 +145,31 @@ class DiagnosticsBufferTest {
         buffer.clearEvents()
         assertTrue(buffer.state.events.isEmpty())
         assertTrue(buffer.state.listenerConnected)
+    }
+
+    @Test
+    fun defaultRingBufferKeepsLatest200Events() {
+        val ring = DiagnosticsBuffer()
+        repeat(205) { index ->
+            ring.append(DiagnosticCode.SPEAK_QUEUED, "seq=$index")
+        }
+        assertEquals(200, ring.state.events.size)
+        assertEquals("seq=204", ring.state.events.first().detail)
+        assertEquals("seq=5", ring.state.events.last().detail)
+    }
+
+    @Test
+    fun copyableLogIncludesAllEventsNotJustFirstTwelve() {
+        val ring = DiagnosticsBuffer()
+        ring.append(DiagnosticCode.NOTIFICATION_META, "com.tencent.mm extras=2")
+        repeat(30) { index ->
+            ring.append(DiagnosticCode.DECISION_RESULT, "com.tencent.mm seq=$index")
+        }
+        val summary = buildDiagnosticsSummary(ring.state, listenerAccessGranted = true)
+        assertTrue(summary.contains("全部事件（新→旧，最多 200 条）"))
+        assertTrue(summary.contains("seq=0"))
+        assertTrue(summary.contains("seq=29"))
+        assertTrue(summary.contains("extras=2"))
+        assertEquals(31, ring.state.events.size)
     }
 }

@@ -24,15 +24,19 @@ class AnnouncementForegroundService : Service() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var foregroundStarted = false
 
-    /** If the listener is not connected while access is granted, ask the system to rebind it. */
-    private val listenerWatchdog = object : Runnable {
+    /**
+     * Background freeze self-check: if the listener dropped, rebind immediately; if the
+     * runtime/TTS engine was reclaimed, rebuild it; then schedule the next wake-up.
+     */
+    private val selfCheckRunnable = object : Runnable {
         override fun run() {
             val accessGranted = ListenerBinding.isAccessGranted(this@AnnouncementForegroundService)
-            val connected = AnnouncementDiagnostics.snapshot().listenerConnected
-            if (ListenerRebindPolicy.shouldRebind(accessGranted, connected)) {
-                ListenerBinding.requestRebind(this@AnnouncementForegroundService)
+            val state = AnnouncementDiagnostics.snapshot()
+            if (ListenerRebindPolicy.shouldRebind(accessGranted, state.listenerConnected)) {
+                ListenerBinding.requestRebind(this@AnnouncementForegroundService, force = true)
             }
-            mainHandler.postDelayed(this, ListenerRebindPolicy.WATCHDOG_INTERVAL_MS)
+            AnnouncementRuntime.selfCheck()
+            mainHandler.postDelayed(this, ListenerRebindPolicy.BACKGROUND_SELF_CHECK_INTERVAL_MS)
         }
     }
 
@@ -66,11 +70,16 @@ class AnnouncementForegroundService : Service() {
         AnnouncementRuntime.acquire(this)
         AnnouncementDiagnostics.setForegroundServiceRunning(true)
         AnnouncementDiagnostics.record(DiagnosticCode.SERVICE_STARTED)
-        mainHandler.removeCallbacks(listenerWatchdog)
-        mainHandler.post(listenerWatchdog)
+        mainHandler.removeCallbacks(selfCheckRunnable)
+        mainHandler.post(selfCheckRunnable)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (foregroundStarted) {
+            // Wake-up path: any (re)start request triggers an immediate state self-check.
+            mainHandler.removeCallbacks(selfCheckRunnable)
+            mainHandler.post(selfCheckRunnable)
+        }
         return if (foregroundStarted) START_STICKY else START_NOT_STICKY
     }
 

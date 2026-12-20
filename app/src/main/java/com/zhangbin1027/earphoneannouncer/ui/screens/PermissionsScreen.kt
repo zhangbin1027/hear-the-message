@@ -39,6 +39,7 @@ import com.zhangbin1027.earphoneannouncer.ui.PermissionAction
 import com.zhangbin1027.earphoneannouncer.ui.PermissionGuideItem
 import com.zhangbin1027.earphoneannouncer.ui.PermissionSnapshot
 import com.zhangbin1027.earphoneannouncer.ui.actionFor
+import com.zhangbin1027.earphoneannouncer.ui.backgroundFreezeCheck
 import com.zhangbin1027.earphoneannouncer.ui.permissionGuideItems
 import com.zhangbin1027.earphoneannouncer.ui.permissionReadyCount
 import com.zhangbin1027.earphoneannouncer.ui.theme.GlassCard
@@ -96,6 +97,35 @@ internal fun PermissionsScreen(
                 onAction = { onAction(actionFor(item.kind)) },
                 onOpenAppDetails = { onAction(PermissionAction.APP_DETAILS) },
             )
+        }
+        item(key = "permissions-background-freeze") {
+            val guide = backgroundFreezeCheck
+            GlassCard {
+                Text(
+                    text = guide.title,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = GlassPalette.Ink,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = guide.description,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                    color = GlassPalette.SecondaryText,
+                )
+                Spacer(Modifier.height(10.dp))
+                StepList(steps = guide.steps)
+                Spacer(Modifier.height(10.dp))
+                guide.signHints.forEach { hint ->
+                    Text(
+                        text = "· $hint",
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp,
+                        color = GlassPalette.WarningText,
+                    )
+                }
+            }
         }
         item(key = "permissions-wechat-detail") {
             GlassCard {

@@ -3,6 +3,7 @@ package com.zhangbin1027.earphoneannouncer.announcement
 import android.os.SystemClock
 import com.zhangbin1027.earphoneannouncer.audio.EarphoneConnection
 import com.zhangbin1027.earphoneannouncer.diagnostics.AnnouncementDiagnostics
+import com.zhangbin1027.earphoneannouncer.diagnostics.DiagnosticCode
 import com.zhangbin1027.earphoneannouncer.diagnostics.toDiagnosticCode
 import com.zhangbin1027.earphoneannouncer.notification.ParsedNotification
 import com.zhangbin1027.earphoneannouncer.settings.AnnouncementSettings
@@ -61,8 +62,15 @@ class AnnouncementCoordinator(
         appModes = settings.modes.toMap()
     }
 
-    fun onNotification(notification: ParsedNotification) {
+    fun onNotification(
+        notification: ParsedNotification,
+        arrivedAtMs: Long = nowMs(),
+    ) {
         val timestamp = nowMs()
+        val decisionDelayMs = (timestamp - arrivedAtMs).coerceAtLeast(0L)
+        val bypassQueue = com.zhangbin1027.earphoneannouncer.tts.SpeechQueuePolicy
+            .shouldBypassQueue(decisionDelayMs)
+        val mode = appModes[notification.packageName] ?: AppAnnouncementMode.SOURCE_ONLY
         val decision = AnnouncementDecisionPolicy.decide(
             notification = notification,
             earphoneConnection = earphoneState.value,
@@ -72,10 +80,37 @@ class AnnouncementCoordinator(
             nowMs = timestamp,
             lastSpokenAtMs = lastSpokenAtMs[notification.sender ?: notification.groupName],
             cooldownMs = cooldownMs,
-            mode = appModes[notification.packageName] ?: AppAnnouncementMode.SOURCE_ONLY,
+            mode = mode,
         )
+        val contentLength = notification.content?.trim()?.takeIf { it.isNotBlank() }?.length ?: 0
+        val decisionDetail = buildString {
+            append(notification.packageName)
+            append(" mode=").append(mode.name)
+            append(" fallback=").append(notification.isFallback)
+            append(" content=").append(if (contentLength > 0) "present(len=$contentLength)" else "empty")
+            append(" delayMs=").append(decisionDelayMs)
+            append(" bypassQueue=").append(bypassQueue)
+            when (decision) {
+                is AnnouncementDecision.Speak -> append(" decision=SPEAK")
+                is AnnouncementDecision.Chime -> append(" decision=CHIME")
+                is AnnouncementDecision.Skip -> append(" decision=SKIP reason=").append(decision.reason.name)
+            }
+        }
+        AnnouncementDiagnostics.record(DiagnosticCode.DECISION_RESULT, decisionDetail)
+        if (bypassQueue && decision is AnnouncementDecision.Speak) {
+            AnnouncementDiagnostics.record(
+                DiagnosticCode.SPEAK_DIRECT_BYPASS,
+                "${notification.packageName} delayMs=$decisionDelayMs",
+            )
+        }
         when (decision) {
-            is AnnouncementDecision.Speak -> ttsEngine.enqueue(decision.request, timestamp) { admission ->
+            is AnnouncementDecision.Speak -> ttsEngine.enqueue(
+                request = decision.request,
+                nowMs = timestamp,
+                packageName = notification.packageName,
+                arrivedAtMs = arrivedAtMs,
+                bypassQueue = bypassQueue,
+            ) { admission ->
                 val detail = if (admission == SpeechAdmission.ACCEPT) {
                     notification.packageName
                 } else {
@@ -92,7 +127,7 @@ class AnnouncementCoordinator(
             )
             is AnnouncementDecision.Skip -> AnnouncementDiagnostics.record(
                 decision.reason.toDiagnosticCode(),
-                notification.packageName,
+                "${notification.packageName} reason=${decision.reason.name}",
             )
         }
     }
@@ -108,6 +143,11 @@ class AnnouncementCoordinator(
         while (iterator.hasNext()) {
             if (now - iterator.next().value >= cooldownMs) iterator.remove()
         }
+    }
+
+    /** Periodic background self-check: rebuild a dead/reclaimed TTS engine. */
+    fun selfCheck() {
+        ttsEngine.selfCheck()
     }
 
     override fun close() {

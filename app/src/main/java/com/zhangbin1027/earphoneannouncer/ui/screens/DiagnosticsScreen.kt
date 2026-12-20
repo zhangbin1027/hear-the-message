@@ -247,23 +247,23 @@ internal fun DiagnosticsScreen(onBack: () -> Unit) {
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         Text(
-                            text = "反馈排查结果",
+                            text = "一键复制全部诊断日志",
                             fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = GlassPalette.Ink,
                         )
                         Text(
-                            text = "复制的内容只有状态与事件名称，不含通知标题、正文或发送人。",
+                            text = "包含当前状态与全部 ${state.events.size} 条事件（最多 ${DiagnosticsBuffer.DEFAULT_CAPACITY} 条），只有字段名、类型、长度与状态，不含标题、正文或发送人。",
                             fontSize = 12.sp,
                             lineHeight = 17.sp,
                             color = GlassPalette.SecondaryText,
                         )
                     }
                     GlassPrimaryButton(
-                        text = "复制摘要",
+                        text = "复制全部日志",
                         onClick = {
                             clipboard.setText(AnnotatedString(summary))
-                            Toast.makeText(context, "诊断摘要已复制", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "全部诊断日志已复制", Toast.LENGTH_SHORT).show()
                         },
                     )
                 }
@@ -279,7 +279,7 @@ internal fun DiagnosticsScreen(onBack: () -> Unit) {
                     color = GlassPalette.Ink,
                 )
                 Text(
-                    text = "最多保留 ${DiagnosticsBuffer.DEFAULT_CAPACITY} 条，仅内存保存，重启 App 后清空。",
+                    text = "环形保留最近 ${DiagnosticsBuffer.DEFAULT_CAPACITY} 条，仅内存保存，重启 App 后清空。",
                     fontSize = 12.sp,
                     color = GlassPalette.SecondaryText,
                 )
