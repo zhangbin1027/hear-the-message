@@ -52,8 +52,6 @@ import java.io.IOException
 private const val REFRESH_THROTTLE_MS = 5_000L
 private const val ICON_BITMAP_SIZE = 48
 
-private class RefreshGate(var lastRefreshMs: Long = 0L)
-
 /** Hoisted state: the LazyColumn content lambda itself is not a composable scope. */
 internal class AppListUiState(
     val repository: AppAnnouncementSettingsRepository,
@@ -61,7 +59,7 @@ internal class AppListUiState(
     val scope: CoroutineScope,
     val iconCache: MutableMap<String, ImageBitmap>,
 ) {
-    val refreshGate = RefreshGate()
+    var lastRefreshMs = 0L
 
     var entries by mutableStateOf(emptyList<InstalledAppEntry>())
     var query by mutableStateOf("")
@@ -102,10 +100,10 @@ internal fun rememberAppListUiState(
 
     LaunchedEffect(refreshToken) {
         val now = SystemClock.elapsedRealtime()
-        if (entries.isNotEmpty() && now - state.refreshGate.lastRefreshMs < REFRESH_THROTTLE_MS) {
+        if (entries.isNotEmpty() && now - state.lastRefreshMs < REFRESH_THROTTLE_MS) {
             return@LaunchedEffect
         }
-        state.refreshGate.lastRefreshMs = now
+        state.lastRefreshMs = now
         // A failed enumeration yields an empty list, which removeUninstalledPackages() ignores.
         val loaded = withContext(Dispatchers.Default) {
             runCatching { catalog.load() }.getOrElse { emptyList() }
