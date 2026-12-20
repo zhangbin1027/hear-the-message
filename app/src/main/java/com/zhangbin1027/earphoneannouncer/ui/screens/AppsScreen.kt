@@ -88,14 +88,16 @@ internal fun AppsScreen(
         val now = SystemClock.elapsedRealtime()
         if (entries != null && now - lastRefreshMs < REFRESH_THROTTLE_MS) return@LaunchedEffect
         lastRefreshMs = now
-        // A failed enumeration leaves the previous list untouched and skips the cleanup below.
+        // A failed enumeration keeps the previous list untouched and skips the cleanup below.
         val loaded = withContext(Dispatchers.Default) {
             runCatching { catalog.load() }.getOrNull()
         }
-        loadFailed = loaded == null
-        entries = loaded ?: emptyList()
         if (loaded != null) {
+            entries = loaded
+            loadFailed = false
             repository.removeUninstalledPackages(catalog.installedLaunchablePackages(loaded))
+        } else {
+            loadFailed = true
         }
     }
 
@@ -114,7 +116,8 @@ internal fun AppsScreen(
             )
         }
     }
-    val loading = loadedEntries == null || selectedPackages == null
+    // A load failure without any previous entries shows the retry message; with old entries the list stays visible.
+    val listLoading = (loadedEntries == null && !loadFailed) || selectedPackages == null
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -146,10 +149,10 @@ internal fun AppsScreen(
             )
         }
         when {
-            loading -> item(key = "apps-loading") {
+            listLoading -> item(key = "apps-loading") {
                 MessageCard("正在读取已安装应用…")
             }
-            loadFailed -> item(key = "apps-failed") {
+            loadedEntries == null -> item(key = "apps-failed") {
                 MessageCard("读取应用列表失败，请稍后返回重试。")
             }
             visibleApps.isEmpty() -> item(key = "apps-empty") {
@@ -424,19 +427,19 @@ private fun AppIcon(
                 .clip(RoundedCornerShape(13.dp)),
         )
     } else {
-        // Monogram fallback while loading or if an app exposes no icon; never a fake square.
+        // Default system app glyph while the real icon decodes (or when an app exposes no icon); never a fake square.
         Box(
             modifier = Modifier
                 .size(46.dp)
-                .clip(CircleShape)
-                .background(GlassPalette.Primary.copy(alpha = 0.12f)),
+                .clip(RoundedCornerShape(13.dp))
+                .background(GlassPalette.Primary.copy(alpha = 0.10f)),
             contentAlignment = Alignment.Center,
         ) {
-            Text(
-                text = item.label.take(1),
-                color = GlassPalette.Primary,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
+            Icon(
+                painter = painterResource(R.drawable.ic_app_placeholder),
+                contentDescription = "${item.label} 图标",
+                tint = GlassPalette.SecondaryText.copy(alpha = 0.70f),
+                modifier = Modifier.size(26.dp),
             )
         }
     }
