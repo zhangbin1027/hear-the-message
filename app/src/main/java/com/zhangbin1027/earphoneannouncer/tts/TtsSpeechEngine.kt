@@ -69,7 +69,7 @@ class TtsSpeechEngine(
     private var textToSpeech: TextToSpeech? = null
     private var initialized = false
     private var chineseLanguageAvailable = false
-    private var enabled = true
+    private var enabled = false
     private var speechRate = 1.0f
     private var cooldownMs = DEFAULT_SAME_SENDER_COOLDOWN_MS
     private var activeUtteranceId: String? = null

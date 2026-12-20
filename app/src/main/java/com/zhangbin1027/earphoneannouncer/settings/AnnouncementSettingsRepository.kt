@@ -6,10 +6,13 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.preferencesDataStore
 import com.zhangbin1027.earphoneannouncer.announcement.QuietHours
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
+import java.io.IOException
 
 private val Context.announcementSettingsDataStore by preferencesDataStore(
     name = "announcement_settings",
@@ -18,26 +21,32 @@ private val Context.announcementSettingsDataStore by preferencesDataStore(
 class AnnouncementSettingsRepository(context: Context) {
     private val appContext = context.applicationContext
 
-    val settings: Flow<AnnouncementSettings> = appContext.announcementSettingsDataStore.data.map { preferences ->
-        AnnouncementSettingsPolicy.sanitize(
-            AnnouncementSettings(
-                enabled = preferences[Keys.ENABLED] ?: AnnouncementSettingsPolicy.DEFAULT_ENABLED,
-                speechRate = preferences[Keys.SPEECH_RATE]
-                    ?: AnnouncementSettingsPolicy.DEFAULT_SPEECH_RATE,
-                cooldownMs = preferences[Keys.COOLDOWN_MS]
-                    ?: AnnouncementSettingsPolicy.DEFAULT_COOLDOWN_MS,
-                quietHours = QuietHours(
-                    enabled = preferences[Keys.QUIET_ENABLED] ?: false,
-                    startMinute = AnnouncementSettingsPolicy.sanitizeMinute(
-                        preferences[Keys.QUIET_START] ?: (23 * 60),
-                    ),
-                    endMinute = AnnouncementSettingsPolicy.sanitizeMinute(
-                        preferences[Keys.QUIET_END] ?: (7 * 60),
+    val settings: Flow<AnnouncementSettings> = appContext.announcementSettingsDataStore.data
+        .catch { error ->
+            if (error is IOException) emit(emptyPreferences()) else throw error
+        }
+        .map { preferences ->
+            AnnouncementSettingsPolicy.sanitize(
+                AnnouncementSettings(
+                    enabled = preferences[Keys.ENABLED] ?: AnnouncementSettingsPolicy.DEFAULT_ENABLED,
+                    speechRate = preferences[Keys.SPEECH_RATE]
+                        ?: AnnouncementSettingsPolicy.DEFAULT_SPEECH_RATE,
+                    cooldownMs = preferences[Keys.COOLDOWN_MS]
+                        ?: AnnouncementSettingsPolicy.DEFAULT_COOLDOWN_MS,
+                    quietHours = QuietHours(
+                        enabled = preferences[Keys.QUIET_ENABLED] ?: false,
+                        startMinute = AnnouncementSettingsPolicy.sanitizeMinute(
+                            preferences[Keys.QUIET_START]
+                                ?: AnnouncementSettingsPolicy.DEFAULT_QUIET_START_MINUTE,
+                        ),
+                        endMinute = AnnouncementSettingsPolicy.sanitizeMinute(
+                            preferences[Keys.QUIET_END]
+                                ?: AnnouncementSettingsPolicy.DEFAULT_QUIET_END_MINUTE,
+                        ),
                     ),
                 ),
-            ),
-        )
-    }
+            )
+        }
 
     suspend fun setEnabled(value: Boolean) {
         appContext.announcementSettingsDataStore.edit { preferences ->

@@ -7,13 +7,18 @@ data class AnnouncementSettings(
     val enabled: Boolean = AnnouncementSettingsPolicy.DEFAULT_ENABLED,
     val speechRate: Float = AnnouncementSettingsPolicy.DEFAULT_SPEECH_RATE,
     val cooldownMs: Long = AnnouncementSettingsPolicy.DEFAULT_COOLDOWN_MS,
-    val quietHours: QuietHours = QuietHours(),
+    val quietHours: QuietHours = QuietHours(
+        startMinute = AnnouncementSettingsPolicy.DEFAULT_QUIET_START_MINUTE,
+        endMinute = AnnouncementSettingsPolicy.DEFAULT_QUIET_END_MINUTE,
+    ),
 )
 
 object AnnouncementSettingsPolicy {
     const val DEFAULT_ENABLED = true
     const val DEFAULT_SPEECH_RATE = 1.0f
     const val DEFAULT_COOLDOWN_MS = 30_000L
+    const val DEFAULT_QUIET_START_MINUTE = 23 * 60
+    const val DEFAULT_QUIET_END_MINUTE = 7 * 60
     const val MIN_SPEECH_RATE = 0.5f
     const val MAX_SPEECH_RATE = 2.0f
     const val MIN_COOLDOWN_MS = 0L
