@@ -135,9 +135,10 @@ class NotificationParserTest {
     }
 
     @Test
-    fun packageFilter_defaultsToWechat_andSupportsSelectionUpdate() {
+    fun packageFilter_gatesUntilFirstSnapshot_thenSupportsSelectionUpdate() {
         val filter = NotificationPackageFilter()
-        assertTrue(filter.isSelected(NotificationParser.WECHAT_PACKAGE))
+        // No built-in WeChat default before the first DataStore frame.
+        assertFalse(filter.isSelected(NotificationParser.WECHAT_PACKAGE))
         assertFalse(filter.isSelected("com.example.mail"))
 
         filter.updateSelectedPackages(setOf("com.example.mail"))

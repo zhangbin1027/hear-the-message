@@ -63,16 +63,23 @@ class AppAnnouncementSettingsRepository(context: Context) {
     }
 
     suspend fun removeUninstalledPackages(installedPackages: Set<String>) {
-        appContext.appAnnouncementSettingsDataStore.edit { preferences ->
-            val installed = installedPackages.map(String::trim).filter(String::isNotEmpty).toSet()
-            val selected = preferences.selectedPackages()
-            val cleaned = selected intersect installed
-            if (cleaned != selected) preferences[Keys.SELECTED_PACKAGES] = cleaned
+        val installed = installedPackages.map(String::trim).filter(String::isNotEmpty).toSet()
+        // An empty enumeration means PackageManager returned nothing (transient failure or
+        // restricted visibility). Cleaning against it would wipe every saved selection.
+        if (installed.isEmpty()) return
+        try {
+            appContext.appAnnouncementSettingsDataStore.edit { preferences ->
+                val selected = preferences.selectedPackages()
+                val cleaned = selected intersect installed
+                if (cleaned != selected) preferences[Keys.SELECTED_PACKAGES] = cleaned
 
-            preferences.asMap().keys.toList()
-                .filter { it.name.startsWith(MODE_PREFIX) }
-                .filter { it.name.removePrefix(MODE_PREFIX) !in installed }
-                .forEach { preferences.remove(it) }
+                preferences.asMap().keys.toList()
+                    .filter { it.name.startsWith(MODE_PREFIX) }
+                    .filter { it.name.removePrefix(MODE_PREFIX) !in installed }
+                    .forEach { preferences.remove(it) }
+            }
+        } catch (_: IOException) {
+            // A local DataStore failure must never clear the user's selections or crash the UI.
         }
     }
 

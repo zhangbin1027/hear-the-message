@@ -1,12 +1,18 @@
 package com.zhangbin1027.earphoneannouncer.notification
 
-class NotificationPackageFilter(
-    selectedPackages: Set<String> = setOf(NotificationParser.WECHAT_PACKAGE),
-) {
+/**
+ * In-memory package gate for the notification listener.
+ *
+ * [selected] stays null until the first DataStore snapshot arrives: before that first frame we
+ * must not fall back to a built-in default (e.g. WeChat), otherwise a user who deselected WeChat
+ * would still hear it right after the service binds.
+ */
+class NotificationPackageFilter {
     @Volatile
-    private var selected: Set<String> = normalize(selectedPackages)
+    private var selected: Set<String>? = null
 
-    fun isSelected(packageName: String): Boolean = packageName in selected
+    /** False until the first settings snapshot has been applied. */
+    fun isSelected(packageName: String): Boolean = selected?.contains(packageName) == true
 
     /** Replace the in-memory selection; an explicit empty set means no package is enabled. */
     fun updateSelectedPackages(packageNames: Set<String>) {
@@ -16,13 +22,7 @@ class NotificationPackageFilter(
             .toSet()
     }
 
-    fun selectedPackages(): Set<String> = selected
+    fun selectedPackages(): Set<String> = selected ?: emptySet()
 
-    private fun normalize(packageNames: Set<String>): Set<String> {
-        return packageNames.asSequence()
-            .map(String::trim)
-            .filter(String::isNotEmpty)
-            .toSet()
-            .ifEmpty { setOf(NotificationParser.WECHAT_PACKAGE) }
-    }
+    fun hasReceivedFirstSnapshot(): Boolean = selected != null
 }

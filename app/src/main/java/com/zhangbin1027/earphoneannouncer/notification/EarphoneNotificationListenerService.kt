@@ -23,7 +23,9 @@ class EarphoneNotificationListenerService : NotificationListenerService() {
             AppAnnouncementSettingsRepository(this@EarphoneNotificationListenerService)
                 .settings
                 .collectLatest { settings ->
+                    // The first snapshot both opens the package gate and feeds the decision layer.
                     packageFilter.updateSelectedPackages(settings.selectedPackages)
+                    AnnouncementRuntime.applyAppSettings(settings)
                 }
         }
     }
