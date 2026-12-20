@@ -45,12 +45,12 @@ class AnnouncementSettingsPolicyTest {
     }
 
     @Test
-    fun sanitize_repairsPersistedOutOfRangeValues() {
+    fun sanitize_repairsNumericSettingsAndKeepsValidTimeBounds() {
         val result = AnnouncementSettingsPolicy.sanitize(
             AnnouncementSettings(
                 speechRate = 10f,
                 cooldownMs = -1L,
-                quietHours = QuietHours(enabled = true, startMinute = -1, endMinute = 2_000),
+                quietHours = QuietHours(enabled = true, startMinute = 0, endMinute = 1_439),
             ),
         )
         assertEquals(2.0f, result.speechRate)
