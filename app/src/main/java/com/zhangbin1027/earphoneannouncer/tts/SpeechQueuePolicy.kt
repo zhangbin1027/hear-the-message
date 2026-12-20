@@ -4,6 +4,8 @@ const val DEFAULT_SAME_SENDER_COOLDOWN_MS = 30_000L
 const val DEFAULT_MAX_PENDING_SPEECHES = 32
 const val DEFAULT_PENDING_SPEECH_TTL_MS = 15_000L
 const val DIRECT_SPEAK_THRESHOLD_MS = 1_000L
+const val DEFAULT_BYPASS_MAX_WAIT_MS = 60_000L
+const val DEFAULT_BYPASS_MAX_RETRIES = 20
 
 data class SpeechRequest(
     val sender: String,
@@ -34,6 +36,23 @@ object SpeechQueuePolicy {
         nowMs: Long,
         ttlMs: Long = DEFAULT_PENDING_SPEECH_TTL_MS,
     ): Boolean = nowMs - enqueuedAtMs >= ttlMs
+
+    /**
+     * A queue-bypassing (late) notification must not retry forever at the head of the queue.
+     * It is abandoned once it has waited [maxWaitMs] since arrival (falling back to enqueue time
+     * when arrival is unknown) or after [maxRetries] failed attempts.
+     */
+    fun isBypassExpired(
+        arrivedAtMs: Long,
+        enqueuedAtMs: Long,
+        nowMs: Long,
+        retryCount: Int,
+        maxWaitMs: Long = DEFAULT_BYPASS_MAX_WAIT_MS,
+        maxRetries: Int = DEFAULT_BYPASS_MAX_RETRIES,
+    ): Boolean {
+        val baselineMs = if (arrivedAtMs > 0L) arrivedAtMs else enqueuedAtMs
+        return nowMs - baselineMs >= maxWaitMs || retryCount >= maxRetries
+    }
 
     fun admit(
         request: SpeechRequest,

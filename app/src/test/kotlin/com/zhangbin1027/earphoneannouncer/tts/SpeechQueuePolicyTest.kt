@@ -79,4 +79,71 @@ class SpeechQueuePolicyTest {
         assertEquals(true, SpeechQueuePolicy.shouldBypassQueue(1_000L))
         assertEquals(true, SpeechQueuePolicy.shouldBypassQueue(5_000L))
     }
+
+    @Test
+    fun bypassExpiresSixtySecondsAfterArrival() {
+        val arrivedAt = 100_000L
+        assertEquals(
+            false,
+            SpeechQueuePolicy.isBypassExpired(
+                arrivedAtMs = arrivedAt,
+                enqueuedAtMs = arrivedAt + 1_000L,
+                nowMs = arrivedAt + 59_999L,
+                retryCount = 3,
+            ),
+        )
+        assertEquals(
+            true,
+            SpeechQueuePolicy.isBypassExpired(
+                arrivedAtMs = arrivedAt,
+                enqueuedAtMs = arrivedAt + 1_000L,
+                nowMs = arrivedAt + 60_000L,
+                retryCount = 3,
+            ),
+        )
+    }
+
+    @Test
+    fun bypassExpiresAtMaxRetryCountEvenBeforeDeadline() {
+        assertEquals(
+            false,
+            SpeechQueuePolicy.isBypassExpired(
+                arrivedAtMs = 1_000L,
+                enqueuedAtMs = 1_000L,
+                nowMs = 5_000L,
+                retryCount = DEFAULT_BYPASS_MAX_RETRIES - 1,
+            ),
+        )
+        assertEquals(
+            true,
+            SpeechQueuePolicy.isBypassExpired(
+                arrivedAtMs = 1_000L,
+                enqueuedAtMs = 1_000L,
+                nowMs = 5_000L,
+                retryCount = DEFAULT_BYPASS_MAX_RETRIES,
+            ),
+        )
+    }
+
+    @Test
+    fun bypassUsesEnqueuedTimeWhenArrivalIsUnknown() {
+        assertEquals(
+            false,
+            SpeechQueuePolicy.isBypassExpired(
+                arrivedAtMs = 0L,
+                enqueuedAtMs = 1_000L,
+                nowMs = 60_999L,
+                retryCount = 0,
+            ),
+        )
+        assertEquals(
+            true,
+            SpeechQueuePolicy.isBypassExpired(
+                arrivedAtMs = 0L,
+                enqueuedAtMs = 1_000L,
+                nowMs = 61_000L,
+                retryCount = 0,
+            ),
+        )
+    }
 }
