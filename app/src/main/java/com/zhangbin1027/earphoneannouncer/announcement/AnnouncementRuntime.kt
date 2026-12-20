@@ -7,6 +7,7 @@ import com.zhangbin1027.earphoneannouncer.notification.ParsedNotification
 import com.zhangbin1027.earphoneannouncer.service.ForegroundServiceLifecyclePolicy
 import com.zhangbin1027.earphoneannouncer.service.ServiceLeaseState
 import com.zhangbin1027.earphoneannouncer.settings.AnnouncementSettingsRepository
+import com.zhangbin1027.earphoneannouncer.settings.AppAnnouncementSettings
 import com.zhangbin1027.earphoneannouncer.tts.TtsSpeechEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -23,6 +24,7 @@ object AnnouncementRuntime {
     private var coordinator: AnnouncementCoordinator? = null
     private var settingsScope: CoroutineScope? = null
     private var settingsJob: Job? = null
+    private var appSettings = AppAnnouncementSettings()
 
     @Synchronized
     fun acquire(context: Context) {
@@ -40,6 +42,7 @@ object AnnouncementRuntime {
                 },
             )
             createdCoordinator = AnnouncementCoordinator(createdMonitor.state, tts)
+            createdCoordinator.applyAppAnnouncementSettings(appSettings)
             monitor = createdMonitor
             coordinator = createdCoordinator
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -67,6 +70,13 @@ object AnnouncementRuntime {
             monitor = null
         }
         leaseState = ForegroundServiceLifecyclePolicy.release(leaseState)
+    }
+
+    /** Kept across leases so a re-created coordinator starts with the persisted modes. */
+    @Synchronized
+    fun applyAppSettings(settings: AppAnnouncementSettings) {
+        appSettings = settings
+        coordinator?.applyAppAnnouncementSettings(settings)
     }
 
     @Synchronized

@@ -5,6 +5,8 @@ import com.zhangbin1027.earphoneannouncer.audio.EarphoneConnection
 import com.zhangbin1027.earphoneannouncer.notification.ParsedNotification
 import com.zhangbin1027.earphoneannouncer.settings.AnnouncementSettings
 import com.zhangbin1027.earphoneannouncer.settings.AnnouncementSettingsPolicy
+import com.zhangbin1027.earphoneannouncer.settings.AppAnnouncementMode
+import com.zhangbin1027.earphoneannouncer.settings.AppAnnouncementSettings
 import com.zhangbin1027.earphoneannouncer.tts.TtsSpeechEngine
 import kotlinx.coroutines.flow.StateFlow
 import java.io.Closeable
@@ -24,6 +26,10 @@ class AnnouncementCoordinator(
     )
     private var cooldownMs = AnnouncementSettingsPolicy.DEFAULT_COOLDOWN_MS
     private val lastSpokenAtMs = mutableMapOf<String, Long>()
+
+    /** Per-package modes are fed from the same DataStore flow as the package filter. */
+    @Volatile
+    private var appModes: Map<String, AppAnnouncementMode> = emptyMap()
 
     fun setEnabled(value: Boolean) {
         enabled = value
@@ -47,6 +53,11 @@ class AnnouncementCoordinator(
         setCooldownMs(sanitized.cooldownMs)
     }
 
+    /** Makes the persisted three-way mode effective in the decision layer. */
+    fun applyAppAnnouncementSettings(settings: AppAnnouncementSettings) {
+        appModes = settings.modes.toMap()
+    }
+
     fun onNotification(notification: ParsedNotification) {
         val timestamp = nowMs()
         val decision = AnnouncementDecisionPolicy.decide(
@@ -58,10 +69,16 @@ class AnnouncementCoordinator(
             nowMs = timestamp,
             lastSpokenAtMs = lastSpokenAtMs[notification.sender ?: notification.groupName],
             cooldownMs = cooldownMs,
+            mode = appModes[notification.packageName] ?: AppAnnouncementMode.SOURCE_ONLY,
         )
-        if (decision !is AnnouncementDecision.Speak) return
-
-        ttsEngine.enqueue(decision.request, timestamp)
+        when (decision) {
+            is AnnouncementDecision.Speak -> ttsEngine.enqueue(decision.request, timestamp)
+            is AnnouncementDecision.Chime -> ttsEngine.playChime {
+                // A chime counts as a spoken event, so the same-sender cooldown still applies.
+                recordSpeechStarted(decision.sender, timestamp)
+            }
+            is AnnouncementDecision.Skip -> Unit
+        }
     }
 
     /** Called by TTS only after TextToSpeech.speak() returns SUCCESS. */

@@ -3,7 +3,10 @@ package com.zhangbin1027.earphoneannouncer.announcement
 import com.zhangbin1027.earphoneannouncer.audio.EarphoneConnection
 import com.zhangbin1027.earphoneannouncer.notification.NotificationParser
 import com.zhangbin1027.earphoneannouncer.notification.ParsedNotification
+import com.zhangbin1027.earphoneannouncer.settings.AppAnnouncementMode
+import com.zhangbin1027.earphoneannouncer.tts.SpeechRequest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AnnouncementDecisionPolicyTest {
@@ -22,7 +25,7 @@ class AnnouncementDecisionPolicyTest {
     fun earphoneAndNormalTime_producesWechatAnnouncement() {
         assertEquals(
             AnnouncementDecision.Speak(
-                com.zhangbin1027.earphoneannouncer.tts.SpeechRequest("联系人甲", "联系人甲 发来微信消息"),
+                SpeechRequest("联系人甲", "联系人甲 发来微信消息"),
             ),
             decide(wechat, EarphoneConnection.BLUETOOTH),
         )
@@ -33,7 +36,7 @@ class AnnouncementDecisionPolicyTest {
         val decision = decide(generic, EarphoneConnection.WIRED)
         assertEquals(
             AnnouncementDecision.Speak(
-                com.zhangbin1027.earphoneannouncer.tts.SpeechRequest("联系人甲", "联系人甲 发来消息"),
+                SpeechRequest("联系人甲", "联系人甲 发来消息"),
             ),
             decision,
         )
@@ -67,7 +70,7 @@ class AnnouncementDecisionPolicyTest {
         )
         assertEquals(
             AnnouncementDecision.Speak(
-                com.zhangbin1027.earphoneannouncer.tts.SpeechRequest("联系人甲", "联系人甲 发来微信消息"),
+                SpeechRequest("联系人甲", "联系人甲 发来微信消息"),
             ),
             decide(wechat, EarphoneConnection.BLUETOOTH, nowMinute = 12 * 60),
         )
@@ -81,6 +84,84 @@ class AnnouncementDecisionPolicyTest {
         )
     }
 
+    @Test
+    fun sourceAndContentMode_readsContentInMemory() {
+        assertEquals(
+            AnnouncementDecision.Speak(
+                SpeechRequest("联系人甲", "联系人甲 发来微信消息，明天下午开会"),
+            ),
+            decide(
+                wechat.copy(content = "明天下午开会"),
+                EarphoneConnection.BLUETOOTH,
+                mode = AppAnnouncementMode.SOURCE_AND_CONTENT,
+            ),
+        )
+    }
+
+    @Test
+    fun sourceAndContentMode_withoutContent_fallsBackToSourceOnly() {
+        assertEquals(
+            AnnouncementDecision.Speak(
+                SpeechRequest("联系人甲", "联系人甲 发来微信消息"),
+            ),
+            decide(
+                wechat.copy(content = null),
+                EarphoneConnection.BLUETOOTH,
+                mode = AppAnnouncementMode.SOURCE_AND_CONTENT,
+            ),
+        )
+    }
+
+    @Test
+    fun sourceAndContentMode_truncatesLongContent() {
+        val decision = decide(
+            wechat.copy(content = "字".repeat(200)),
+            EarphoneConnection.BLUETOOTH,
+            mode = AppAnnouncementMode.SOURCE_AND_CONTENT,
+        ) as AnnouncementDecision.Speak
+
+        assertEquals(
+            "联系人甲 发来微信消息，${"字".repeat(MAX_SPOKEN_CONTENT_CHARS)}",
+            decision.request.utterance,
+        )
+        assertTrue(decision.request.utterance.length <= "联系人甲 发来微信消息，".length + MAX_SPOKEN_CONTENT_CHARS)
+    }
+
+    @Test
+    fun soundOnlyMode_emitsChimeWithoutUtterance() {
+        assertEquals(
+            AnnouncementDecision.Chime("联系人甲"),
+            decide(
+                wechat.copy(content = "敏感正文"),
+                EarphoneConnection.BLUETOOTH,
+                mode = AppAnnouncementMode.SOUND_ONLY,
+            ),
+        )
+    }
+
+    @Test
+    fun soundOnlyMode_stillHonorsCooldownAndQuietHours() {
+        assertEquals(
+            AnnouncementDecision.Skip(AnnouncementDecision.SkipReason.COOLDOWN),
+            decide(
+                wechat,
+                EarphoneConnection.BLUETOOTH,
+                nowMs = 30_000L,
+                lastSpokenAtMs = 1_000L,
+                mode = AppAnnouncementMode.SOUND_ONLY,
+            ),
+        )
+        assertEquals(
+            AnnouncementDecision.Skip(AnnouncementDecision.SkipReason.QUIET_HOURS),
+            decide(
+                wechat,
+                EarphoneConnection.BLUETOOTH,
+                nowMinute = 23 * 60 + 30,
+                mode = AppAnnouncementMode.SOUND_ONLY,
+            ),
+        )
+    }
+
     private fun decide(
         notification: ParsedNotification,
         connection: EarphoneConnection,
@@ -88,6 +169,7 @@ class AnnouncementDecisionPolicyTest {
         nowMinute: Int = 12 * 60,
         nowMs: Long = 31_000L,
         lastSpokenAtMs: Long? = null,
+        mode: AppAnnouncementMode = AppAnnouncementMode.SOURCE_ONLY,
     ): AnnouncementDecision {
         return AnnouncementDecisionPolicy.decide(
             notification = notification,
@@ -97,6 +179,7 @@ class AnnouncementDecisionPolicyTest {
             quietHours = quiet,
             nowMs = nowMs,
             lastSpokenAtMs = lastSpokenAtMs,
+            mode = mode,
         )
     }
 }
