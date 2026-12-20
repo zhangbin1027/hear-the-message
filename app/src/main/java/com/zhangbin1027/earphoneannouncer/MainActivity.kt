@@ -15,11 +15,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.zhangbin1027.earphoneannouncer.service.AnnouncementForegroundService
 import com.zhangbin1027.earphoneannouncer.ui.theme.EarphoneAnnouncerTheme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AnnouncementForegroundService.start(this)
         setContent {
             EarphoneAnnouncerTheme {
                 Surface(
