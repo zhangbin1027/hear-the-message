@@ -145,4 +145,68 @@ class NotificationParserTest {
         assertFalse(filter.isSelected(NotificationParser.WECHAT_PACKAGE))
         assertTrue(filter.isSelected("com.example.mail"))
     }
+
+    @Test
+    fun wechatMessagingStyle_usesMessageSenderWhenTitleIsAppName() {
+        val result = NotificationParser.parse(
+            NotificationSnapshot(
+                packageName = NotificationParser.WECHAT_PACKAGE,
+                title = "微信",
+                templateClassName = "android.app.Notification\$MessagingStyle",
+                messages = listOf(SnapshotMessage(sender = "联系人甲", text = "晚点见")),
+            ),
+        )
+
+        requireNotNull(result)
+        assertEquals("联系人甲", result.sender)
+        assertEquals("晚点见", result.content)
+        assertFalse(result.isSummary)
+        assertTrue(result.hasSource)
+    }
+
+    @Test
+    fun wechatMessagingStyle_explicitTitleStillWinsOverMessageSender() {
+        val result = NotificationParser.parse(
+            NotificationSnapshot(
+                packageName = NotificationParser.WECHAT_PACKAGE,
+                title = "联系人乙",
+                messages = listOf(SnapshotMessage(sender = "联系人甲", text = "收到")),
+            ),
+        )
+
+        requireNotNull(result)
+        assertEquals("联系人乙", result.sender)
+        assertEquals("收到", result.content)
+    }
+
+    @Test
+    fun genericMessagingStyle_fallsBackToMessageSenderWhenTitleBlank() {
+        val result = NotificationParser.parse(
+            NotificationSnapshot(
+                packageName = "com.example.chat",
+                title = "",
+                messages = listOf(SnapshotMessage(sender = "发件人丁", text = "附件已发送")),
+            ),
+        )
+
+        requireNotNull(result)
+        assertEquals("发件人丁", result.sender)
+        assertEquals("附件已发送", result.content)
+        assertTrue(result.hasSource)
+    }
+
+    @Test
+    fun messagingStyleWithoutTitleAndWithoutMessageSender_staysSourceless() {
+        val result = NotificationParser.parse(
+            NotificationSnapshot(
+                packageName = NotificationParser.WECHAT_PACKAGE,
+                title = "",
+                messages = listOf(SnapshotMessage(sender = null, text = "只有正文")),
+            ),
+        )
+
+        requireNotNull(result)
+        assertNull(result.sender)
+        assertFalse(result.hasSource)
+    }
 }

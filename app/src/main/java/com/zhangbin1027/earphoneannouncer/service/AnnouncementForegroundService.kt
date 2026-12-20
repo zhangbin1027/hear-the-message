@@ -8,34 +8,84 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import com.zhangbin1027.earphoneannouncer.R
 import com.zhangbin1027.earphoneannouncer.announcement.AnnouncementRuntime
+import com.zhangbin1027.earphoneannouncer.diagnostics.AnnouncementDiagnostics
+import com.zhangbin1027.earphoneannouncer.diagnostics.DiagnosticCode
+import com.zhangbin1027.earphoneannouncer.notification.ListenerBinding
+import com.zhangbin1027.earphoneannouncer.notification.ListenerRebindPolicy
 
 class AnnouncementForegroundService : Service() {
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var foregroundStarted = false
+
+    /** If the listener is not connected while access is granted, ask the system to rebind it. */
+    private val listenerWatchdog = object : Runnable {
+        override fun run() {
+            val accessGranted = ListenerBinding.isAccessGranted(this@AnnouncementForegroundService)
+            val connected = AnnouncementDiagnostics.snapshot().listenerConnected
+            if (ListenerRebindPolicy.shouldRebind(accessGranted, connected)) {
+                ListenerBinding.requestRebind(this@AnnouncementForegroundService)
+            }
+            mainHandler.postDelayed(this, ListenerRebindPolicy.WATCHDOG_INTERVAL_MS)
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
         val notification = buildNotification()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
+        val started = try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification, 0)
+            }
+            true
+        } catch (error: RuntimeException) {
+            AnnouncementDiagnostics.record(
+                DiagnosticCode.SERVICE_START_FAILED,
+                "startForeground:${error.javaClass.simpleName}",
             )
-        } else {
-            startForeground(NOTIFICATION_ID, notification, 0)
+            false
         }
+        if (!started) {
+            stopSelf()
+            return
+        }
+        foregroundStarted = true
         AnnouncementRuntime.acquire(this)
+        AnnouncementDiagnostics.setForegroundServiceRunning(true)
+        AnnouncementDiagnostics.record(DiagnosticCode.SERVICE_STARTED)
+        mainHandler.removeCallbacks(listenerWatchdog)
+        mainHandler.post(listenerWatchdog)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        return START_STICKY
+        return if (foregroundStarted) START_STICKY else START_NOT_STICKY
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        AnnouncementDiagnostics.record(DiagnosticCode.SERVICE_TASK_REMOVED)
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {
-        AnnouncementRuntime.release()
+        mainHandler.removeCallbacksAndMessages(null)
+        if (foregroundStarted) {
+            AnnouncementDiagnostics.setForegroundServiceRunning(false)
+            AnnouncementDiagnostics.record(DiagnosticCode.SERVICE_STOPPED)
+            AnnouncementRuntime.release()
+        }
         super.onDestroy()
     }
 
@@ -72,11 +122,16 @@ class AnnouncementForegroundService : Service() {
         private const val NOTIFICATION_ID = 1001
 
         fun start(context: Context) {
-            val intent = Intent(context, AnnouncementForegroundService::class.java)
-            try {
-                androidx.core.content.ContextCompat.startForegroundService(context, intent)
-            } catch (_: IllegalStateException) {
-                // Android may reject background FGS starts; the notification listener can still rebind.
+            val appContext = context.applicationContext
+            val intent = Intent(appContext, AnnouncementForegroundService::class.java)
+            val failure = runCatching {
+                ContextCompat.startForegroundService(appContext, intent)
+            }.exceptionOrNull()
+            if (failure != null) {
+                AnnouncementDiagnostics.record(
+                    DiagnosticCode.SERVICE_START_FAILED,
+                    "start:${failure.javaClass.simpleName}",
+                )
             }
         }
     }
