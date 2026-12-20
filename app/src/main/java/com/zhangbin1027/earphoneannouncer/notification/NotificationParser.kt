@@ -49,7 +49,7 @@ object NotificationParser {
         val subText = snapshot.subText.clean()
         val summary = snapshot.isGroupSummary || isMergedSummary(title, text, snapshot.templateClassName)
         val explicitGroup = conversationTitle.isNotBlank() || isExplicitGroupSubText(subText)
-        val prefix = senderContentPattern.find(text).takeIf { explicitGroup }
+        val prefix = if (explicitGroup) senderContentPattern.find(text) else null
         val prefixSender = prefix?.groupValues?.getOrNull(1).clean()
         val content = prefix?.groupValues?.getOrNull(2).clean() ?: text
         val groupName = when {
@@ -65,8 +65,8 @@ object NotificationParser {
             else -> prefixSender.takeIf { it.isNotBlank() }
         }
 
-        // Empty-title notifications remain safe and parseable when the sender prefix exists;
-        // otherwise the service can ignore the item without ever speaking the raw content as a name.
+        // Empty-title notifications remain safe; without an explicit group marker, the body is
+        // never promoted to a sender name.
         return ParsedNotification(
             packageName = snapshot.packageName,
             sender = sender,
