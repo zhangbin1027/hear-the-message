@@ -1,0 +1,124 @@
+package com.zhangbin1027.earphoneannouncer.ui
+
+/**
+ * UI-only permission guidance derived from the live snapshot.
+ *
+ * Paths follow Honor MagicOS (8/9). Where MagicOS versions differ the path is flagged
+ * [PermissionGuideItem.pathUncertain] and paired with a fallback entry (app details page).
+ * MagicOS exposes no public query for autostart, so that item stays manual.
+ */
+enum class PermissionKind { LISTENER, NOTIFICATIONS, BATTERY, AUTOSTART }
+
+data class PermissionGuideItem(
+    val kind: PermissionKind,
+    val title: String,
+    val description: String,
+    val ready: Boolean,
+    val manual: Boolean,
+    val statusLabel: String,
+    val steps: List<String>,
+    val pathUncertain: Boolean,
+    val fallbackHint: String?,
+)
+
+data class PermissionBanner(
+    val title: String,
+    val message: String,
+    val listenerMissing: Boolean,
+)
+
+fun permissionGuideItems(snapshot: PermissionSnapshot): List<PermissionGuideItem> = listOf(
+    PermissionGuideItem(
+        kind = PermissionKind.LISTENER,
+        title = "通知使用权",
+        description = "允许读取微信等应用的通知，这是耳机播报的前提。",
+        ready = snapshot.listenerEnabled,
+        manual = false,
+        statusLabel = if (snapshot.listenerEnabled) "已开启" else "待开启",
+        steps = listOf(
+            "打开「设置」→「应用」→「特殊访问权限」→「通知使用权」。",
+            "在列表中找到「耳机播报」，打开右侧开关。",
+            "弹出系统提示时点「允许」，返回本应用后状态会自动刷新。",
+        ),
+        pathUncertain = false,
+        fallbackHint = null,
+    ),
+    PermissionGuideItem(
+        kind = PermissionKind.NOTIFICATIONS,
+        title = "通知显示",
+        description = "允许显示常驻通知，保持前台服务不被系统清理。",
+        ready = snapshot.notificationsEnabled,
+        manual = false,
+        statusLabel = if (snapshot.notificationsEnabled) "已开启" else "待开启",
+        steps = listOf(
+            "打开「设置」→「通知和状态栏」→「应用通知」→「耳机播报」。",
+            "打开「允许通知」开关；若系统拦截了运行时授权，点本页「去开启」后选择「允许」。",
+            "若找不到应用通知入口：设置 →「应用」→「应用管理」→「耳机播报」→「通知管理」。",
+        ),
+        pathUncertain = false,
+        fallbackHint = null,
+    ),
+    PermissionGuideItem(
+        kind = PermissionKind.BATTERY,
+        title = "电池优化白名单",
+        description = "设为「不限制」，避免锁屏或长时间未使用后被系统冻结。",
+        ready = snapshot.batteryUnrestricted,
+        manual = false,
+        statusLabel = if (snapshot.batteryUnrestricted) "已开启" else "待开启",
+        steps = listOf(
+            "打开「设置」→「应用」→「特殊访问权限」→「电池优化」。",
+            "点顶部筛选切到「所有应用」，找到「耳机播报」。",
+            "选择「不限制」（部分版本显示为「允许后台活动」）。",
+        ),
+        pathUncertain = true,
+        fallbackHint = "不同 MagicOS 版本入口可能是「设置 → 电池 → 应用耗电管理」，找不到可在设置顶部搜索「电池优化」，或从下方「打开应用详情」兜底。",
+    ),
+    PermissionGuideItem(
+        kind = PermissionKind.AUTOSTART,
+        title = "自启动与后台活动",
+        description = "在应用启动管理中改为手动管理并允许自启动；MagicOS 不提供状态查询，请手动确认。",
+        ready = false,
+        manual = true,
+        statusLabel = "需手动确认",
+        steps = listOf(
+            "打开「设置」→「应用」→「应用启动管理」。",
+            "找到「耳机播报」，关闭「自动管理」。",
+            "在弹出的手动管理中，打开「允许自启动」「允许关联启动」「允许后台活动」。",
+        ),
+        pathUncertain = true,
+        fallbackHint = "部分版本入口在「手机管家 → 应用启动管理」；若仍找不到，点「打开应用详情」后从应用信息页进入，或直接在设置顶部搜索「启动管理」。MagicOS 无法自动检测此项，需自行确认。",
+    ),
+)
+
+/** Null once every detectable permission is granted; the manual autostart item never keeps it alive. */
+fun permissionBanner(snapshot: PermissionSnapshot): PermissionBanner? {
+    if (snapshot.listenerEnabled && snapshot.notificationsEnabled && snapshot.batteryUnrestricted) {
+        return null
+    }
+    val missing = buildList {
+        if (!snapshot.listenerEnabled) add("通知使用权")
+        if (!snapshot.notificationsEnabled) add("通知显示")
+        if (!snapshot.batteryUnrestricted) add("电池优化白名单")
+    }
+    return if (!snapshot.listenerEnabled) {
+        val extra = if (missing.size > 1) "，另有 ${missing.size - 1} 项建议一并开启" else ""
+        PermissionBanner(
+            title = "通知使用权未开启，暂时无法播报",
+            message = "点此按引导开启$extra",
+            listenerMissing = true,
+        )
+    } else {
+        PermissionBanner(
+            title = "还有 ${missing.size} 项权限未开启",
+            message = "缺少：${missing.joinToString("、")}，点此逐项开启",
+            listenerMissing = false,
+        )
+    }
+}
+
+fun actionFor(kind: PermissionKind): PermissionAction = when (kind) {
+    PermissionKind.LISTENER -> PermissionAction.NOTIFICATION_LISTENER
+    PermissionKind.NOTIFICATIONS -> PermissionAction.NOTIFICATIONS
+    PermissionKind.BATTERY -> PermissionAction.BATTERY
+    PermissionKind.AUTOSTART -> PermissionAction.AUTOSTART
+}
