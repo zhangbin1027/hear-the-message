@@ -71,6 +71,7 @@ class TtsSpeechEngine(
     private var chineseLanguageAvailable = false
     private var enabled = true
     private var speechRate = 1.0f
+    private var cooldownMs = DEFAULT_SAME_SENDER_COOLDOWN_MS
     private var activeUtteranceId: String? = null
     private var stateJob: Job
 
@@ -120,6 +121,14 @@ class TtsSpeechEngine(
         }
     }
 
+    /** Safe to call from any thread; cooldown enforcement is updated on main. */
+    fun setCooldownMs(value: Long) {
+        mainHandler.post {
+            cooldownMs = value.coerceAtLeast(0L)
+            cleanupExpiredCooldowns(SystemClock.elapsedRealtime())
+        }
+    }
+
     /**
      * Safe to call from any thread. The callback receives the admission result on main.
      * Cooldown is recorded only after TextToSpeech accepts the utterance.
@@ -143,6 +152,7 @@ class TtsSpeechEngine(
             enabled = enabled,
             nowMs = nowMs,
             lastSpokenAtMs = lastSpokenAtMs[request.sender],
+            cooldownMs = cooldownMs,
         )
         if (admission != SpeechAdmission.ACCEPT) return admission
         if (earphoneState.value == EarphoneConnection.NONE) return SpeechAdmission.INVALID
@@ -183,6 +193,7 @@ class TtsSpeechEngine(
                 enabled = enabled,
                 nowMs = nowMs,
                 lastSpokenAtMs = lastSpokenAtMs[queued.request.sender],
+                cooldownMs = cooldownMs,
             )
             if (admission != SpeechAdmission.ACCEPT) continue
 
@@ -216,7 +227,7 @@ class TtsSpeechEngine(
         val iterator = lastSpokenAtMs.entries.iterator()
         while (iterator.hasNext()) {
             val entry = iterator.next()
-            if (nowMs - entry.value >= DEFAULT_SAME_SENDER_COOLDOWN_MS) iterator.remove()
+            if (nowMs - entry.value >= cooldownMs) iterator.remove()
         }
     }
 
