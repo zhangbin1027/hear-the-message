@@ -128,6 +128,54 @@ class AnnouncementDecisionPolicyTest {
     }
 
     @Test
+    fun wechatFallback_speaksGenericPromptWithoutReadingBody() {
+        val fallback = wechat.copy(
+            sender = "微信",
+            content = "敏感正文",
+            sourceField = com.zhangbin1027.earphoneannouncer.notification.ParseSource.WECHAT_FALLBACK,
+            isFallback = true,
+        )
+        assertEquals(
+            AnnouncementDecision.Speak(
+                SpeechRequest("微信", "微信发来消息"),
+            ),
+            decide(fallback, EarphoneConnection.BLUETOOTH, mode = AppAnnouncementMode.SOURCE_ONLY),
+        )
+        assertEquals(
+            AnnouncementDecision.Speak(
+                SpeechRequest("微信", "微信发来消息"),
+            ),
+            decide(
+                fallback,
+                EarphoneConnection.BLUETOOTH,
+                mode = AppAnnouncementMode.SOURCE_AND_CONTENT,
+            ),
+        )
+    }
+
+    @Test
+    fun wechatFallback_soundOnlyModeUsesChime() {
+        val fallback = wechat.copy(sender = "微信", isFallback = true)
+        assertEquals(
+            AnnouncementDecision.Chime("微信"),
+            decide(fallback, EarphoneConnection.BLUETOOTH, mode = AppAnnouncementMode.SOUND_ONLY),
+        )
+    }
+
+    @Test
+    fun wechatFallback_stillHonorsDisabledAndCooldown() {
+        val fallback = wechat.copy(sender = "微信", isFallback = true)
+        assertEquals(
+            AnnouncementDecision.Skip(AnnouncementDecision.SkipReason.DISABLED),
+            decide(fallback, EarphoneConnection.BLUETOOTH, enabled = false),
+        )
+        assertEquals(
+            AnnouncementDecision.Skip(AnnouncementDecision.SkipReason.COOLDOWN),
+            decide(fallback, EarphoneConnection.BLUETOOTH, nowMs = 30_000L, lastSpokenAtMs = 1_000L),
+        )
+    }
+
+    @Test
     fun soundOnlyMode_emitsChimeWithoutUtterance() {
         assertEquals(
             AnnouncementDecision.Chime("联系人甲"),

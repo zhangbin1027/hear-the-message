@@ -31,6 +31,7 @@ enum class DiagnosticCode(val label: String, val severity: DiagnosticSeverity) {
     EXTRAS_MISSING("通知缺少 extras，已跳过", DiagnosticSeverity.WARN),
     SUMMARY_SKIPPED("合并/摘要通知，已跳过", DiagnosticSeverity.INFO),
     NO_SENDER_SKIPPED("未解析出送达方，已跳过", DiagnosticSeverity.WARN),
+    SENDER_FALLBACK("未解析出发送人，已降级播报", DiagnosticSeverity.WARN),
     PACKAGE_NOT_SELECTED("应用未勾选，通知已忽略", DiagnosticSeverity.INFO),
     SKIPPED_DISABLED("总开关已关闭，已跳过", DiagnosticSeverity.WARN),
     SKIPPED_NO_EARPHONE("未检测到耳机，已跳过", DiagnosticSeverity.WARN),

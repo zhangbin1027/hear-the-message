@@ -19,6 +19,8 @@ class NotificationParserTest {
 
         requireNotNull(result)
         assertEquals("联系人甲", result.sender)
+        assertEquals(ParseSource.EXTRA_TITLE, result.sourceField)
+        assertFalse(result.isFallback)
         assertFalse(result.isGroup)
         assertFalse(result.isSummary)
     }
@@ -70,7 +72,67 @@ class NotificationParserTest {
         assertEquals("项目讨论组", result.groupName)
         assertEquals("联系人乙", result.sender)
         assertEquals("请看附件", result.content)
+        assertEquals(ParseSource.EXTRA_TEXT_PREFIX, result.sourceField)
         assertTrue(result.isGroup)
+    }
+
+    @Test
+    fun wechatGroupChat_subTextMarkerWithoutConversationTitle_usesTitleAsGroupName() {
+        val result = NotificationParser.parse(
+            NotificationSnapshot(
+                packageName = NotificationParser.WECHAT_PACKAGE,
+                title = "项目讨论组",
+                subText = "群聊",
+                text = "联系人乙：请看附件",
+            ),
+        )
+
+        requireNotNull(result)
+        assertTrue(result.isGroup)
+        assertEquals("项目讨论组", result.groupName)
+        assertEquals("联系人乙", result.sender)
+        assertEquals("请看附件", result.content)
+        assertEquals(ParseSource.EXTRA_TEXT_PREFIX, result.sourceField)
+    }
+
+    @Test
+    fun wechatGroupChat_withoutPrefix_usesMessagingStyleSender() {
+        val result = NotificationParser.parse(
+            NotificationSnapshot(
+                packageName = NotificationParser.WECHAT_PACKAGE,
+                title = "项目讨论组",
+                conversationTitle = "项目讨论组",
+                text = "大家好",
+                messages = listOf(SnapshotMessage(sender = "群成员甲", text = "大家好")),
+            ),
+        )
+
+        requireNotNull(result)
+        assertTrue(result.isGroup)
+        assertEquals("项目讨论组", result.groupName)
+        assertEquals("群成员甲", result.sender)
+        assertEquals("大家好", result.content)
+        assertEquals(ParseSource.MESSAGING_STYLE_SENDER, result.sourceField)
+    }
+
+    @Test
+    fun wechatGroupChat_withoutSender_stillUsesGroupNameAsSource() {
+        val result = NotificationParser.parse(
+            NotificationSnapshot(
+                packageName = NotificationParser.WECHAT_PACKAGE,
+                title = "项目讨论组",
+                conversationTitle = "项目讨论组",
+                text = "大家好",
+            ),
+        )
+
+        requireNotNull(result)
+        assertTrue(result.isGroup)
+        assertTrue(result.hasSource)
+        assertEquals("项目讨论组", result.groupName)
+        assertNull(result.sender)
+        assertEquals("大家好", result.content)
+        assertEquals(ParseSource.EXTRA_CONVERSATION_TITLE, result.sourceField)
     }
 
     @Test
@@ -89,7 +151,7 @@ class NotificationParserTest {
     }
 
     @Test
-    fun emptyTitle_withSenderPrefix_doesNotPromoteBodyToSender() {
+    fun wechatEmptyTitle_withSenderPrefixInBody_usesFallbackNotBodyAsSender() {
         val result = NotificationParser.parse(
             NotificationSnapshot(
                 packageName = NotificationParser.WECHAT_PACKAGE,
@@ -99,9 +161,129 @@ class NotificationParserTest {
         )
 
         requireNotNull(result)
-        assertNull(result.sender)
-        assertEquals("联系人丙: 你好", result.content)
+        assertTrue(result.isFallback)
+        assertEquals(NotificationParser.WECHAT_FALLBACK_SENDER, result.sender)
+        assertNull(result.content)
+        assertEquals(ParseSource.WECHAT_FALLBACK, result.sourceField)
+        assertTrue(result.hasSource)
+    }
+
+    @Test
+    fun wechatTitleAppName_prefersTitleBigOverOtherSources() {
+        val result = NotificationParser.parse(
+            NotificationSnapshot(
+                packageName = NotificationParser.WECHAT_PACKAGE,
+                title = "微信",
+                titleBig = "联系人甲",
+                subText = "联系人乙",
+                text = "晚点见",
+                messages = listOf(SnapshotMessage(sender = "联系人丙", text = "晚点见")),
+                people = listOf("联系人丁"),
+            ),
+        )
+
+        requireNotNull(result)
+        assertEquals("联系人甲", result.sender)
+        assertEquals("晚点见", result.content)
+        assertEquals(ParseSource.EXTRA_TITLE_BIG, result.sourceField)
+        assertFalse(result.isFallback)
+    }
+
+    @Test
+    fun wechatTitleAppName_fallsBackToExtraSubTextWhenTitleBigIsAppName() {
+        val result = NotificationParser.parse(
+            NotificationSnapshot(
+                packageName = NotificationParser.WECHAT_PACKAGE,
+                title = "微信",
+                titleBig = "微信",
+                subText = "联系人乙",
+                text = "到了",
+                messages = listOf(SnapshotMessage(sender = "联系人丙", text = "到了")),
+                people = listOf("联系人丁"),
+            ),
+        )
+
+        requireNotNull(result)
+        assertEquals("联系人乙", result.sender)
+        assertEquals(ParseSource.EXTRA_SUB_TEXT, result.sourceField)
+        assertFalse(result.isFallback)
+    }
+
+    @Test
+    fun wechatTitleAppName_fallsBackToConversationTitleAsSender() {
+        val result = NotificationParser.parse(
+            NotificationSnapshot(
+                packageName = NotificationParser.WECHAT_PACKAGE,
+                title = "微信",
+                conversationTitle = "联系人丙",
+                text = "收到",
+                messages = listOf(SnapshotMessage(sender = "联系人丁", text = "收到")),
+                people = listOf("联系人戊"),
+            ),
+        )
+
+        requireNotNull(result)
+        assertEquals("联系人丙", result.sender)
         assertFalse(result.isGroup)
+        assertEquals(ParseSource.EXTRA_CONVERSATION_TITLE, result.sourceField)
+        assertFalse(result.isFallback)
+    }
+
+    @Test
+    fun wechatTitleAppName_fallsBackToMessagingStyleSender() {
+        val result = NotificationParser.parse(
+            NotificationSnapshot(
+                packageName = NotificationParser.WECHAT_PACKAGE,
+                title = "微信",
+                text = "在吗",
+                messages = listOf(SnapshotMessage(sender = "联系人丁", text = "在吗")),
+                people = listOf("联系人戊"),
+            ),
+        )
+
+        requireNotNull(result)
+        assertEquals("联系人丁", result.sender)
+        assertEquals("在吗", result.content)
+        assertEquals(ParseSource.MESSAGING_STYLE_SENDER, result.sourceField)
+        assertFalse(result.isFallback)
+    }
+
+    @Test
+    fun wechatTitleAppName_fallsBackToPeopleList() {
+        val result = NotificationParser.parse(
+            NotificationSnapshot(
+                packageName = NotificationParser.WECHAT_PACKAGE,
+                title = "微信",
+                text = "好",
+                people = listOf("", "  ", "联系人戊"),
+            ),
+        )
+
+        requireNotNull(result)
+        assertEquals("联系人戊", result.sender)
+        assertEquals("好", result.content)
+        assertEquals(ParseSource.EXTRA_PEOPLE_LIST, result.sourceField)
+        assertFalse(result.isFallback)
+    }
+
+    @Test
+    fun wechatNoSenderAnywhere_degradesToFallbackInsteadOfSkipping() {
+        val result = NotificationParser.parse(
+            NotificationSnapshot(
+                packageName = NotificationParser.WECHAT_PACKAGE,
+                title = "微信",
+                titleBig = "",
+                subText = "",
+                text = "只有正文",
+            ),
+        )
+
+        requireNotNull(result)
+        assertTrue(result.isFallback)
+        assertTrue(result.hasSource)
+        assertEquals("微信", result.sender)
+        assertNull(result.content)
+        assertEquals(ParseSource.WECHAT_FALLBACK, result.sourceField)
     }
 
     @Test
@@ -117,6 +299,7 @@ class NotificationParserTest {
         requireNotNull(result)
         assertEquals("发件人丁", result.sender)
         assertEquals("主题摘要", result.content)
+        assertEquals(ParseSource.EXTRA_TITLE, result.sourceField)
     }
 
     @Test
@@ -132,6 +315,7 @@ class NotificationParserTest {
         requireNotNull(result)
         assertNull(result.sender)
         assertFalse(result.hasSource)
+        assertFalse(result.isFallback)
     }
 
     @Test
@@ -160,6 +344,7 @@ class NotificationParserTest {
         requireNotNull(result)
         assertEquals("联系人甲", result.sender)
         assertEquals("晚点见", result.content)
+        assertEquals(ParseSource.MESSAGING_STYLE_SENDER, result.sourceField)
         assertFalse(result.isSummary)
         assertTrue(result.hasSource)
     }
@@ -177,6 +362,7 @@ class NotificationParserTest {
         requireNotNull(result)
         assertEquals("联系人乙", result.sender)
         assertEquals("收到", result.content)
+        assertEquals(ParseSource.EXTRA_TITLE, result.sourceField)
     }
 
     @Test
@@ -192,14 +378,15 @@ class NotificationParserTest {
         requireNotNull(result)
         assertEquals("发件人丁", result.sender)
         assertEquals("附件已发送", result.content)
+        assertEquals(ParseSource.MESSAGING_STYLE_SENDER, result.sourceField)
         assertTrue(result.hasSource)
     }
 
     @Test
-    fun messagingStyleWithoutTitleAndWithoutMessageSender_staysSourceless() {
+    fun genericMessagingStyleWithoutTitleAndWithoutMessageSender_staysSourceless() {
         val result = NotificationParser.parse(
             NotificationSnapshot(
-                packageName = NotificationParser.WECHAT_PACKAGE,
+                packageName = "com.example.chat",
                 title = "",
                 messages = listOf(SnapshotMessage(sender = null, text = "只有正文")),
             ),
@@ -208,5 +395,6 @@ class NotificationParserTest {
         requireNotNull(result)
         assertNull(result.sender)
         assertFalse(result.hasSource)
+        assertFalse(result.isFallback)
     }
 }
