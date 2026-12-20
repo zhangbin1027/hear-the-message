@@ -7,3 +7,9 @@
 .externalNativeBuild/
 .cxx/
 app/build/
+
+# Local release signing material - never commit keystores or passwords
+keystore.properties
+*.jks
+*.keystore
+/keys/
