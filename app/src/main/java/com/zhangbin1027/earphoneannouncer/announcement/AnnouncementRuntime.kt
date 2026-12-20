@@ -3,18 +3,23 @@ package com.zhangbin1027.earphoneannouncer.announcement
 import android.content.Context
 import android.media.AudioManager
 import com.zhangbin1027.earphoneannouncer.audio.EarphoneStateMonitor
+import com.zhangbin1027.earphoneannouncer.diagnostics.AnnouncementDiagnostics
+import com.zhangbin1027.earphoneannouncer.diagnostics.DiagnosticCode
 import com.zhangbin1027.earphoneannouncer.notification.ParsedNotification
 import com.zhangbin1027.earphoneannouncer.service.ForegroundServiceLifecyclePolicy
 import com.zhangbin1027.earphoneannouncer.service.ServiceLeaseState
 import com.zhangbin1027.earphoneannouncer.settings.AnnouncementSettingsRepository
 import com.zhangbin1027.earphoneannouncer.settings.AppAnnouncementSettings
 import com.zhangbin1027.earphoneannouncer.tts.TtsSpeechEngine
+import com.zhangbin1027.earphoneannouncer.util.RetryBackoff
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.launch
 
 /** Process-local owner of the single monitor/TTS/coordinator graph. */
@@ -48,10 +53,20 @@ object AnnouncementRuntime {
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
             settingsScope = scope
             settingsJob = scope.launch {
-                AnnouncementSettingsRepository(context).settings.collectLatest { settings ->
-                    coordinator?.applySettings(settings)
-                }
+                AnnouncementSettingsRepository(context).settings
+                    .retryWhen { _, attempt ->
+                        AnnouncementDiagnostics.record(
+                            DiagnosticCode.SETTINGS_RETRY,
+                            "main_settings#${attempt + 1}",
+                        )
+                        delay(RetryBackoff.delayMs(attempt))
+                        true
+                    }
+                    .collectLatest { settings ->
+                        coordinator?.applySettings(settings)
+                    }
             }
+            AnnouncementDiagnostics.record(DiagnosticCode.RUNTIME_READY)
         }
         leaseState = ForegroundServiceLifecyclePolicy.acquire(leaseState)
     }
@@ -68,6 +83,7 @@ object AnnouncementRuntime {
             coordinator = null
             monitor?.stop()
             monitor = null
+            AnnouncementDiagnostics.record(DiagnosticCode.RUNTIME_STOPPED)
         }
         leaseState = ForegroundServiceLifecyclePolicy.release(leaseState)
     }
@@ -81,7 +97,12 @@ object AnnouncementRuntime {
 
     @Synchronized
     fun onNotification(notification: ParsedNotification) {
-        coordinator?.onNotification(notification)
+        val active = coordinator
+        if (active == null) {
+            AnnouncementDiagnostics.record(DiagnosticCode.RUNTIME_UNAVAILABLE, notification.packageName)
+            return
+        }
+        active.onNotification(notification)
     }
 
     @Synchronized

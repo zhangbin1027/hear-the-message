@@ -4,6 +4,11 @@ package com.zhangbin1027.earphoneannouncer.notification
  * An in-memory snapshot of notification fields needed by the parser.
  * Notification text is deliberately not persisted or logged.
  */
+data class SnapshotMessage(
+    val sender: String? = null,
+    val text: String? = null,
+)
+
 data class NotificationSnapshot(
     val packageName: String,
     val title: String? = null,
@@ -13,6 +18,7 @@ data class NotificationSnapshot(
     val conversationTitle: String? = null,
     val isGroupSummary: Boolean = false,
     val templateClassName: String? = null,
+    val messages: List<SnapshotMessage> = emptyList(),
 )
 
 data class ParsedNotification(
@@ -44,7 +50,9 @@ object NotificationParser {
 
     private fun parseWechat(snapshot: NotificationSnapshot): ParsedNotification? {
         val title = snapshot.title.clean()
-        val text = firstNonBlank(snapshot.bigText, snapshot.text).clean()
+        val latestMessage = snapshot.messages.lastOrNull()
+        val messageSender = latestMessage?.sender.clean()
+        val text = firstNonBlank(snapshot.bigText, snapshot.text, latestMessage?.text).clean()
         val conversationTitle = snapshot.conversationTitle.clean()
         val subText = snapshot.subText.clean()
         val summary = snapshot.isGroupSummary || isMergedSummary(title, text, snapshot.templateClassName)
@@ -65,12 +73,14 @@ object NotificationParser {
         val sender = when {
             summary -> null
             isGroup -> prefixSender.takeIf { it.isNotBlank() }
+                ?: messageSender.takeIf { it.isNotBlank() }
             title.isNotBlank() && !isWechatAppTitle(title) -> title
+            // MessagingStyle fallback: only when the title is empty or the app name itself,
+            // so message bodies are never promoted to a sender name.
+            messageSender.isNotBlank() -> messageSender
             else -> prefixSender.takeIf { it.isNotBlank() }
         }
 
-        // Empty-title notifications remain safe; without an explicit group marker, the body is
-        // never promoted to a sender name.
         return ParsedNotification(
             packageName = snapshot.packageName,
             sender = sender,
@@ -84,9 +94,10 @@ object NotificationParser {
     private fun parseGeneric(snapshot: NotificationSnapshot): ParsedNotification? {
         val title = snapshot.title.clean()
         val subText = snapshot.subText.clean()
-        val text = firstNonBlank(snapshot.bigText, snapshot.text).clean()
+        val latestMessage = snapshot.messages.lastOrNull()
+        val text = firstNonBlank(snapshot.bigText, snapshot.text, latestMessage?.text).clean()
         val summary = snapshot.isGroupSummary || isMergedSummary(title, text, snapshot.templateClassName)
-        val source = firstNonBlank(title, subText)
+        val source = firstNonBlank(title, subText, latestMessage?.sender)
         return ParsedNotification(
             packageName = snapshot.packageName,
             sender = source.takeIf { it.isNotBlank() },
