@@ -14,6 +14,7 @@ enum class DiagnosticSeverity { OK, INFO, WARN }
 /** Fixed, content-free event catalogue shown on the local diagnostics page. */
 enum class DiagnosticCode(val label: String, val severity: DiagnosticSeverity) {
     LISTENER_CONNECTED("通知监听已连接", DiagnosticSeverity.OK),
+    LISTENER_RECONNECTED("通知监听重新连接（可能经历后台冻结）", DiagnosticSeverity.WARN),
     LISTENER_DISCONNECTED("通知监听已断开", DiagnosticSeverity.WARN),
     LISTENER_DESTROYED("通知监听服务被销毁", DiagnosticSeverity.WARN),
     REBIND_REQUESTED("已请求系统重新绑定通知监听", DiagnosticSeverity.INFO),
@@ -28,6 +29,9 @@ enum class DiagnosticCode(val label: String, val severity: DiagnosticSeverity) {
     SETTINGS_RETRY("读取本机设置异常，重试中", DiagnosticSeverity.WARN),
     GATE_NOT_READY("设置首帧未到，通知被跳过", DiagnosticSeverity.WARN),
     NOTIFICATION_PARSED("收到已勾选应用的通知", DiagnosticSeverity.INFO),
+    NOTIFICATION_META("通知元数据（包名/类别/标志/摘要分组/extras 键名类型长度/ticker 长度）", DiagnosticSeverity.INFO),
+    PARSE_ATTEMPTS("发送人解析尝试（来源+命中/未命中原因）", DiagnosticSeverity.INFO),
+    DECISION_RESULT("播报决策结果（播报/提示音/跳过原因）", DiagnosticSeverity.INFO),
     EXTRAS_MISSING("通知缺少 extras，已跳过", DiagnosticSeverity.WARN),
     SUMMARY_SKIPPED("合并/摘要通知，已跳过", DiagnosticSeverity.INFO),
     NO_SENDER_SKIPPED("未解析出送达方，已跳过", DiagnosticSeverity.WARN),
@@ -40,9 +44,12 @@ enum class DiagnosticCode(val label: String, val severity: DiagnosticSeverity) {
     SKIPPED_INVALID("通知不满足播报条件，已跳过", DiagnosticSeverity.WARN),
     SPEAK_QUEUED("已进入播报队列", DiagnosticSeverity.OK),
     SPEAK_REJECTED("播报队列拒绝", DiagnosticSeverity.WARN),
+    SPEAK_DIRECT_BYPASS("决策延迟超阈值，直接播报不排队", DiagnosticSeverity.WARN),
+    SPEAK_LATENCY("播报提交时间差（通知到达→TTS提交）", DiagnosticSeverity.INFO),
     CHIME_PLAYED("提示音已播放", DiagnosticSeverity.OK),
     CHIME_FAILED("提示音播放失败", DiagnosticSeverity.WARN),
     TTS_INIT_RETRY("TTS 初始化失败，准备重试", DiagnosticSeverity.WARN),
+    TTS_ENGINE_REBUILT("TTS 引擎缺失/失效，已重建", DiagnosticSeverity.WARN),
     TTS_READY("TTS 已就绪并支持中文", DiagnosticSeverity.OK),
     TTS_NOT_READY("TTS 尚未就绪，等待重试", DiagnosticSeverity.WARN),
     TTS_SPEAK_ACCEPTED("TTS 已接受播报请求", DiagnosticSeverity.OK),
@@ -174,8 +181,8 @@ class DiagnosticsBuffer(
         replace('\n', ' ').replace('\r', ' ').trim().take(MAX_DETAIL_CHARS)
 
     companion object {
-        const val DEFAULT_CAPACITY = 60
-        const val MAX_DETAIL_CHARS = 80
+        const val DEFAULT_CAPACITY = 200
+        const val MAX_DETAIL_CHARS = 2000
     }
 }
 
@@ -242,12 +249,12 @@ fun SpeechAdmission.toDiagnosticCode(): DiagnosticCode = when (this) {
 fun formatDiagnosticTime(atMs: Long): String =
     SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(atMs))
 
-/** Copyable plain-text summary: technical state only, never notification content. */
+/** Copyable plain-text full log: technical state only, never notification content. */
 fun buildDiagnosticsSummary(
     state: DiagnosticsState,
     listenerAccessGranted: Boolean,
 ): String = buildString {
-    appendLine("耳机播报诊断摘要（仅本机技术状态，不含通知内容）")
+    appendLine("耳机播报诊断日志（仅本机技术状态，不含通知内容）")
     appendLine("通知使用权: ${if (listenerAccessGranted) "已授权" else "未授权"}")
     appendLine("监听连接: ${if (state.listenerConnected) "已连接" else "未连接"}")
     appendLine("保活服务: ${if (state.foregroundServiceRunning) "运行中" else "未运行"}")
@@ -275,8 +282,8 @@ fun buildDiagnosticsSummary(
     if (state.events.isEmpty()) {
         append("最近事件: 无")
     } else {
-        appendLine("最近事件（新→旧）:")
-        state.events.take(SUMMARY_EVENT_LIMIT).forEach { event ->
+        appendLine("全部事件（新→旧，最多 ${DiagnosticsBuffer.DEFAULT_CAPACITY} 条）:")
+        state.events.forEach { event ->
             val detail = if (event.detail.isBlank()) "" else " (${event.detail})"
             appendLine(
                 "${formatDiagnosticTime(event.atMs)} [${event.code.severity}] " +
@@ -285,5 +292,3 @@ fun buildDiagnosticsSummary(
         }
     }
 }.trimEnd()
-
-private const val SUMMARY_EVENT_LIMIT = 12

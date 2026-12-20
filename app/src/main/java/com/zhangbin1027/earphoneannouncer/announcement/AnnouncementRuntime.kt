@@ -96,13 +96,27 @@ object AnnouncementRuntime {
     }
 
     @Synchronized
-    fun onNotification(notification: ParsedNotification) {
+    fun onNotification(
+        notification: ParsedNotification,
+        arrivedAtMs: Long = android.os.SystemClock.elapsedRealtime(),
+    ) {
         val active = coordinator
         if (active == null) {
             AnnouncementDiagnostics.record(DiagnosticCode.RUNTIME_UNAVAILABLE, notification.packageName)
             return
         }
-        active.onNotification(notification)
+        active.onNotification(notification, arrivedAtMs)
+    }
+
+    /** Periodic/background self-check: rebuild a dead TTS engine if the system reclaimed it. */
+    @Synchronized
+    fun selfCheck() {
+        val active = coordinator
+        if (active == null) {
+            AnnouncementDiagnostics.record(DiagnosticCode.RUNTIME_UNAVAILABLE, "self_check")
+            return
+        }
+        active.selfCheck()
     }
 
     @Synchronized

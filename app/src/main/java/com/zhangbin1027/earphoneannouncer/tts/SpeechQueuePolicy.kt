@@ -3,6 +3,7 @@ package com.zhangbin1027.earphoneannouncer.tts
 const val DEFAULT_SAME_SENDER_COOLDOWN_MS = 30_000L
 const val DEFAULT_MAX_PENDING_SPEECHES = 32
 const val DEFAULT_PENDING_SPEECH_TTL_MS = 15_000L
+const val DIRECT_SPEAK_THRESHOLD_MS = 1_000L
 
 data class SpeechRequest(
     val sender: String,
@@ -18,6 +19,16 @@ enum class SpeechAdmission {
 
 /** Pure admission policy; it does not inspect Android state or persist notification content. */
 object SpeechQueuePolicy {
+    /**
+     * After a background freeze, a notification may reach the decision layer late.
+     * Once the decision delay exceeds this threshold, speak immediately instead of joining
+     * the pending queue (and without the short pending TTL dropping it).
+     */
+    fun shouldBypassQueue(
+        decisionDelayMs: Long,
+        thresholdMs: Long = DIRECT_SPEAK_THRESHOLD_MS,
+    ): Boolean = decisionDelayMs >= thresholdMs
+
     fun isExpired(
         enqueuedAtMs: Long,
         nowMs: Long,

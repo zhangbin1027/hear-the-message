@@ -72,4 +72,11 @@ class SpeechQueuePolicyTest {
         assertEquals(false, SpeechQueuePolicy.isExpired(1_000L, 15_999L))
         assertEquals(true, SpeechQueuePolicy.isExpired(1_000L, 16_000L))
     }
+
+    @Test
+    fun decisionDelayBeyondThresholdBypassesQueue() {
+        assertEquals(false, SpeechQueuePolicy.shouldBypassQueue(999L))
+        assertEquals(true, SpeechQueuePolicy.shouldBypassQueue(1_000L))
+        assertEquals(true, SpeechQueuePolicy.shouldBypassQueue(5_000L))
+    }
 }
