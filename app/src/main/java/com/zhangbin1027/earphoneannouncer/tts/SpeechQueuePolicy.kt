@@ -1,0 +1,46 @@
+package com.zhangbin1027.earphoneannouncer.tts
+
+const val DEFAULT_SAME_SENDER_COOLDOWN_MS = 30_000L
+const val DEFAULT_MAX_PENDING_SPEECHES = 32
+
+data class SpeechRequest(
+    val sender: String,
+    val utterance: String,
+)
+
+enum class SpeechAdmission {
+    ACCEPT,
+    DISABLED,
+    COOLDOWN,
+    INVALID,
+}
+
+/** Pure admission policy; it does not inspect Android state or persist notification content. */
+object SpeechQueuePolicy {
+    fun admit(
+        request: SpeechRequest,
+        enabled: Boolean,
+        nowMs: Long,
+        lastSpokenAtMs: Long?,
+        cooldownMs: Long = DEFAULT_SAME_SENDER_COOLDOWN_MS,
+    ): SpeechAdmission {
+        if (request.sender.isBlank() || request.utterance.isBlank()) return SpeechAdmission.INVALID
+        if (!enabled) return SpeechAdmission.DISABLED
+        if (lastSpokenAtMs != null && nowMs - lastSpokenAtMs < cooldownMs) {
+            return SpeechAdmission.COOLDOWN
+        }
+        return SpeechAdmission.ACCEPT
+    }
+}
+
+/** Pure FIFO reducer. When full, the oldest pending request is dropped. */
+object SpeechQueueReducer {
+    fun enqueue(
+        current: List<SpeechRequest>,
+        request: SpeechRequest,
+        maxSize: Int = DEFAULT_MAX_PENDING_SPEECHES,
+    ): List<SpeechRequest> {
+        if (maxSize <= 0) return emptyList()
+        return (current + request).takeLast(maxSize)
+    }
+}
