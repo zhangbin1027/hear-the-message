@@ -11,14 +11,16 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Observes real audio output routing without owning any long-lived Android service.
+ * Observes real audio output routing and headset product name without owning any service.
  * Call start/stop from the lifecycle owner; both operations are idempotent.
  *
  * On Android 11+ (API 30+), `route` comes from `getAudioDevicesForAttributes` using the exact
  * same AudioAttributes as TTS playback, so a connected headset with audio routed to the speaker
  * is detected as SPEAKER. On API 29 (minSdk) that API is unavailable, so the fallback is the
  * available output device list and a wrong-route headset cannot be detected on that version.
- * `state` remains the derived headset connection for legacy logic. No permissions are added.
+ * Product names are read via AudioDeviceInfo.getProductName() on API 31+; if Bluetooth
+ * permission is denied, the name degrades to the device type without affecting routing or
+ * speech. No permissions are added. `state` remains the derived headset connection.
  */
 class EarphoneStateMonitor(
     private val audioManager: AudioManager,
@@ -63,23 +65,33 @@ class EarphoneStateMonitor(
     /** Real routing for announcement audio on API 30+; API 29 falls back to available outputs. */
     private fun readRoutedDevices(outputDevices: List<AudioDeviceDescription>): List<AudioDeviceDescription> {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            return try {
+            val routed = try {
                 audioManager.getAudioDevicesForAttributes(AnnouncementAudioAttributes.SPEECH)
-                    .map { AudioDeviceDescription(type = it.type) }
+                    .map(::toDescription)
             } catch (_: SecurityException) {
-                // Some platform builds restrict device inspection; fail closed as unknown route.
-                emptyList()
+                // Bluetooth permission denied must degrade, not turn the route into UNKNOWN.
+                outputDevices
             }
+            if (routed.isNotEmpty()) return routed
         }
         return outputDevices
     }
 
     private fun readOutputDevices(): List<AudioDeviceDescription> = try {
         audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-            .map { AudioDeviceDescription(type = it.type) }
+            .map(::toDescription)
     } catch (_: SecurityException) {
         // Some platform builds restrict Bluetooth device inspection; fail closed.
         emptyList()
+    }
+
+    private fun toDescription(device: AudioDeviceInfo): AudioDeviceDescription {
+        val name = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching { device.productName?.toString() }.getOrNull()
+        } else {
+            null
+        }
+        return AudioDeviceDescription(type = device.type, productName = name)
     }
 
     private val deviceCallback = object : AudioDeviceCallback() {
