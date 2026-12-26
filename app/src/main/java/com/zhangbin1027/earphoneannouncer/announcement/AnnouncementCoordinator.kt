@@ -35,6 +35,7 @@ class AnnouncementCoordinator(
     )
     private var cooldownMs = AnnouncementSettingsPolicy.DEFAULT_COOLDOWN_MS
     private val lastSpokenAtMs = mutableMapOf<String, Long>()
+    private val deduplicator = NotificationDeduplicator()
 
     /** Per-package modes are fed from the same DataStore flow as the package filter. */
     @Volatile
@@ -75,6 +76,21 @@ class AnnouncementCoordinator(
     ) {
         val timestamp = nowMs()
         val decisionDelayMs = (timestamp - arrivedAtMs).coerceAtLeast(0L)
+        val dedup = deduplicator.check(notification, timestamp)
+        if (!dedup.shouldAnnounce) {
+            val code = if (dedup.reason == DedupReason.SUMMARY) {
+                DiagnosticCode.SUMMARY_SKIPPED
+            } else {
+                DiagnosticCode.DUPLICATE_SUPPRESSED
+            }
+            AnnouncementDiagnostics.record(
+                code,
+                "${notification.packageName} dedup=${dedup.reason.name} " +
+                    "keyed=${notification.notificationKey != null} " +
+                    "postTimeBucket=${notification.postTimeMs / NotificationDedupPolicy.DEFAULT_POST_TIME_WINDOW_MS}",
+            )
+            return
+        }
         val bypassQueue = com.zhangbin1027.earphoneannouncer.tts.SpeechQueuePolicy
             .shouldBypassQueue(decisionDelayMs)
         val mode = appModes[notification.packageName] ?: AppAnnouncementMode.SOURCE_ONLY
@@ -82,6 +98,7 @@ class AnnouncementCoordinator(
         val currentRoute = route?.displayName
         if (currentRoute != null) AnnouncementDiagnostics.setAudioRoute(currentRoute)
         val dndActive = systemDndActive()
+        val cooldownKey = NotificationDedupPolicy.cooldownKey(notification)
         val decision = AnnouncementDecisionPolicy.decide(
             notification = notification,
             earphoneConnection = earphoneState.value,
@@ -89,7 +106,7 @@ class AnnouncementCoordinator(
             nowMinute = nowMinute(),
             quietHours = quietHours,
             nowMs = timestamp,
-            lastSpokenAtMs = lastSpokenAtMs[notification.sender ?: notification.groupName],
+            lastSpokenAtMs = lastSpokenAtMs[cooldownKey],
             cooldownMs = cooldownMs,
             mode = mode,
             allowSpeakerWhenNoEarphone = allowSpeakerWhenNoEarphone,
@@ -135,6 +152,7 @@ class AnnouncementCoordinator(
                     packageName = notification.packageName,
                     arrivedAtMs = arrivedAtMs,
                     bypassQueue = bypassQueue,
+                    cooldownKey = cooldownKey,
                 ) { admission ->
                     val detail = if (admission == SpeechAdmission.ACCEPT) {
                         notification.packageName
@@ -154,7 +172,7 @@ class AnnouncementCoordinator(
                 ttsEngine.playChime(
                     onStarted = {
                         // A chime counts as a spoken event, so the same-sender cooldown still applies.
-                        recordSpeechStarted(decision.sender, timestamp)
+                        recordSpeechStarted(cooldownKey, timestamp)
                     },
                     onResult = { started -> AnnouncementDiagnostics.setLastChimeResult(started) },
                 )
@@ -181,8 +199,8 @@ class AnnouncementCoordinator(
     }
 
     /** Called by TTS only after TextToSpeech.speak() returns SUCCESS. */
-    fun recordSpeechStarted(requestSender: String, timestampMs: Long) {
-        lastSpokenAtMs[requestSender] = timestampMs
+    fun recordSpeechStarted(cooldownKey: String, timestampMs: Long) {
+        lastSpokenAtMs[cooldownKey] = timestampMs
         cleanupExpired(timestampMs)
     }
 
@@ -201,5 +219,6 @@ class AnnouncementCoordinator(
     override fun close() {
         ttsEngine.close()
         lastSpokenAtMs.clear()
+        deduplicator.clear()
     }
 }
