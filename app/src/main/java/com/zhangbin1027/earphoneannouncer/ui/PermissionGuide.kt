@@ -1,13 +1,14 @@
 package com.zhangbin1027.earphoneannouncer.ui
 
 /**
- * UI-only permission guidance derived from the live snapshot.
+ * UI-only permission guidance derived from the live snapshot plus manual confirmations.
  *
  * Paths follow Honor MagicOS (8/9). Where MagicOS versions differ the path is flagged
  * [PermissionGuideItem.pathUncertain] and paired with a fallback entry (app details page).
- * MagicOS exposes no public query for autostart, so that item stays manual.
+ * MagicOS exposes no public query for autostart/background activity, so those two items are
+ * manual-only: they never auto-check and stay "需手动确认" until the user confirms.
  */
-enum class PermissionKind { LISTENER, NOTIFICATIONS, BATTERY, AUTOSTART }
+enum class PermissionKind { LISTENER, NOTIFICATIONS, BATTERY, AUTOSTART, BACKGROUND_ACTIVITY }
 
 data class PermissionGuideItem(
     val kind: PermissionKind,
@@ -19,6 +20,8 @@ data class PermissionGuideItem(
     val steps: List<String>,
     val pathUncertain: Boolean,
     val fallbackHint: String?,
+    /** Non-null only for manual items the user explicitly confirmed; never auto-detected. */
+    val confirmedAtMs: Long? = null,
 )
 
 data class PermissionBanner(
@@ -73,22 +76,53 @@ fun permissionGuideItems(snapshot: PermissionSnapshot): List<PermissionGuideItem
         pathUncertain = true,
         fallbackHint = "不同 MagicOS 版本入口可能是「设置 → 电池 → 应用耗电管理」，找不到可在设置顶部搜索「电池优化」，或从下方「打开应用详情」兜底。",
     ),
-    PermissionGuideItem(
+    manualItem(
         kind = PermissionKind.AUTOSTART,
-        title = "自启动与后台活动",
-        description = "在应用启动管理中改为手动管理并允许自启动/后台活动；MagicOS 不提供状态查询，请手动确认。",
-        ready = false,
-        manual = true,
-        statusLabel = "需手动确认",
+        title = "自启动",
+        description = "在应用启动管理中关闭「自动管理」并允许「自启动」。MagicOS 不提供状态查询，需自行确认；未确认只显示「需手动确认」，不会自动打勾。",
         steps = listOf(
             "打开「设置」→「应用」→「应用启动管理」。",
             "找到「听见消息」，关闭「自动管理」。",
-            "在弹出的手动管理中，打开「允许自启动」「允许关联启动」「允许后台活动」。",
-            "回到本应用权限页，确认「后台冻结自检」说明中的锁屏测试能正常播报。",
+            "在弹出的手动管理中，打开「允许自启动」。",
+            "回到本应用权限页，确认后点「我已开启」记录确认时间。",
         ),
-        pathUncertain = true,
         fallbackHint = "部分版本入口在「手机管家 → 应用启动管理」；若仍找不到，点「打开应用详情」后从应用信息页进入，或直接在设置顶部搜索「启动管理」。MagicOS 无法自动检测此项，需自行确认。",
+        confirmedAtMs = snapshot.manualConfirmations.confirmedAt(ManualPermissionKind.AUTOSTART),
     ),
+    manualItem(
+        kind = PermissionKind.BACKGROUND_ACTIVITY,
+        title = "后台活动",
+        description = "在应用启动管理的手动管理中允许「后台活动」与「关联启动」。MagicOS 不提供状态查询，需自行确认；未确认只显示「需手动确认」，不会自动打勾。",
+        steps = listOf(
+            "打开「设置」→「应用」→「应用启动管理」。",
+            "找到「听见消息」，关闭「自动管理」。",
+            "在弹出的手动管理中，打开「允许后台活动」与「允许关联启动」。",
+            "回到本应用权限页，确认后点「我已开启」记录确认时间。",
+        ),
+        fallbackHint = "部分版本入口在「手机管家 → 应用启动管理」；若仍找不到，点「打开应用详情」后从应用信息页进入，或直接在设置顶部搜索「启动管理」。MagicOS 无法自动检测此项，需自行确认。",
+        confirmedAtMs = snapshot.manualConfirmations.confirmedAt(ManualPermissionKind.BACKGROUND_ACTIVITY),
+    ),
+)
+
+private fun manualItem(
+    kind: PermissionKind,
+    title: String,
+    description: String,
+    steps: List<String>,
+    fallbackHint: String,
+    confirmedAtMs: Long?,
+): PermissionGuideItem = PermissionGuideItem(
+    kind = kind,
+    title = title,
+    description = description,
+    // Manual items never auto-check: ready stays false even after confirmation.
+    ready = false,
+    manual = true,
+    statusLabel = manualConfirmStatusLabel(confirmedAtMs),
+    steps = steps,
+    pathUncertain = true,
+    fallbackHint = fallbackHint,
+    confirmedAtMs = confirmedAtMs,
 )
 
 /** MagicOS background-freeze explanation shown on the permissions page (manual, no auto-detect). */
@@ -115,7 +149,7 @@ val backgroundFreezeCheck: BackgroundFreezeCheck = BackgroundFreezeCheck(
     ),
 )
 
-/** Null once every detectable permission is granted; the manual autostart item never keeps it alive. */
+/** Null once every detectable permission is granted; manual items never keep it alive. */
 fun permissionBanner(snapshot: PermissionSnapshot): PermissionBanner? {
     if (snapshot.listenerEnabled && snapshot.notificationsEnabled && snapshot.batteryUnrestricted) {
         return null
@@ -146,4 +180,11 @@ fun actionFor(kind: PermissionKind): PermissionAction = when (kind) {
     PermissionKind.NOTIFICATIONS -> PermissionAction.NOTIFICATIONS
     PermissionKind.BATTERY -> PermissionAction.BATTERY
     PermissionKind.AUTOSTART -> PermissionAction.AUTOSTART
+    PermissionKind.BACKGROUND_ACTIVITY -> PermissionAction.BACKGROUND_ACTIVITY
+}
+
+fun PermissionKind.toManualKind(): ManualPermissionKind? = when (this) {
+    PermissionKind.AUTOSTART -> ManualPermissionKind.AUTOSTART
+    PermissionKind.BACKGROUND_ACTIVITY -> ManualPermissionKind.BACKGROUND_ACTIVITY
+    else -> null
 }

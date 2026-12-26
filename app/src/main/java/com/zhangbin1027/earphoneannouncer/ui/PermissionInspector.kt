@@ -17,9 +17,17 @@ data class PermissionSnapshot(
     val listenerEnabled: Boolean,
     val notificationsEnabled: Boolean,
     val batteryUnrestricted: Boolean,
+    val manualConfirmations: ManualPermissionConfirmations = ManualPermissionConfirmations(),
 )
 
-enum class PermissionAction { NOTIFICATION_LISTENER, NOTIFICATIONS, BATTERY, AUTOSTART, APP_DETAILS }
+enum class PermissionAction {
+    NOTIFICATION_LISTENER,
+    NOTIFICATIONS,
+    BATTERY,
+    AUTOSTART,
+    BACKGROUND_ACTIVITY,
+    APP_DETAILS,
+}
 
 object PermissionInspector {
     fun read(context: Context): PermissionSnapshot {

@@ -144,6 +144,8 @@ class DiagnosticsBufferTest {
         assertTrue(summary.contains("音频焦点被拒"))
         assertTrue(summary.contains("通知监听已断开"))
         assertTrue(summary.contains("当前输出路由"))
+        buffer.setSelfCheckIntervalMs(60_000L)
+        assertTrue(buildDiagnosticsSummary(buffer.state, true).contains("自检心跳间隔: 60 秒"))
         assertFalse(summary.contains("com.example.secret"))
     }
 

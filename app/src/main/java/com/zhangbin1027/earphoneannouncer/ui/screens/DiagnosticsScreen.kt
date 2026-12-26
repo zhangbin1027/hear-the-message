@@ -44,6 +44,7 @@ import com.zhangbin1027.earphoneannouncer.diagnostics.DiagnosticSeverity
 import com.zhangbin1027.earphoneannouncer.diagnostics.DiagnosticsBuffer
 import com.zhangbin1027.earphoneannouncer.diagnostics.buildDiagnosticsSummary
 import com.zhangbin1027.earphoneannouncer.diagnostics.formatDiagnosticTime
+import com.zhangbin1027.earphoneannouncer.service.SelfCheckPolicy
 import com.zhangbin1027.earphoneannouncer.ui.APP_VERSION_NAME
 import com.zhangbin1027.earphoneannouncer.ui.PermissionInspector
 import com.zhangbin1027.earphoneannouncer.ui.theme.GlassCard
@@ -133,8 +134,17 @@ internal fun DiagnosticsScreen(onBack: () -> Unit) {
                 GlassRowDivider()
                 StatusRow(
                     label = "保活前台服务",
-                    value = if (state.foregroundServiceRunning) "运行中" else "未运行",
-                    ok = state.foregroundServiceRunning,
+                    value = if (state.foregroundServiceRunning) "运行中" else "未运行（总开关关闭或未启动）",
+                    ok = if (state.foregroundServiceRunning) true else null,
+                )
+                GlassRowDivider()
+                StatusRow(
+                    label = "自检心跳间隔",
+                    value = state.selfCheckIntervalMs?.let {
+                        val label = if (it <= SelfCheckPolicy.DENSE_INTERVAL_MS) "异常/恢复加密" else "健康降频"
+                        "${it / 1_000} 秒（$label）"
+                    } ?: "未启动",
+                    ok = null,
                 )
                 GlassRowDivider()
                 StatusRow(
