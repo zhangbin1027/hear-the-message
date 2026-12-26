@@ -122,6 +122,9 @@ internal fun BroadcastScreen(
             item(key = "broadcast-ducking") {
                 DuckingCard(settings = settings, repository = settingsRepository)
             }
+            item(key = "broadcast-merge") {
+                MergeCard(settings = settings, repository = settingsRepository)
+            }
         }
     }
 }
@@ -312,6 +315,61 @@ private fun DuckingCard(
                     }
                 },
                 colors = glassSwitchColors(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun MergeCard(
+    settings: AnnouncementSettings,
+    repository: AnnouncementSettingsRepository,
+) {
+    val scope = rememberCoroutineScope()
+    GlassCard(contentPadding = PaddingValues(horizontal = 18.dp, vertical = 4.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text(
+                    text = "合并播报",
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = GlassPalette.Ink,
+                )
+                Text(
+                    text = if (settings.mergeAnnouncements) {
+                        "已开启：5 秒窗口内多条合并为一句（最多 5 条），如「微信3条新消息来自张三、李四」"
+                    } else {
+                        "默认关闭：每条通知单独播报"
+                    },
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                    color = GlassPalette.SecondaryText,
+                )
+            }
+            Switch(
+                checked = settings.mergeAnnouncements,
+                onCheckedChange = { enabled ->
+                    scope.launchSettingWrite { repository.setMergeAnnouncements(enabled) }
+                },
+                colors = glassSwitchColors(),
+            )
+        }
+        if (settings.mergeAnnouncements) {
+            Text(
+                text = "窗口上限：从第一条起 5 秒、最多 5 条；窗口内只有 1 条约 1.2 秒后按原样正常播报。" +
+                    "合并句只报来源与发送人，不播消息内容（扬声器同样只报来源/发送人）。",
+                fontSize = 12.sp,
+                lineHeight = 18.sp,
+                color = GlassPalette.SecondaryText,
+                modifier = Modifier.padding(bottom = 12.dp),
             )
         }
     }

@@ -50,10 +50,12 @@ import com.zhangbin1027.earphoneannouncer.settings.ManualPermissionConfirmations
 import com.zhangbin1027.earphoneannouncer.ui.screens.AppsScreen
 import com.zhangbin1027.earphoneannouncer.ui.screens.BroadcastScreen
 import com.zhangbin1027.earphoneannouncer.ui.screens.DiagnosticsScreen
+import com.zhangbin1027.earphoneannouncer.ui.screens.GroupRulesScreen
 import com.zhangbin1027.earphoneannouncer.ui.screens.HelpScreen
 import com.zhangbin1027.earphoneannouncer.ui.screens.HomeScreen
 import com.zhangbin1027.earphoneannouncer.ui.screens.MineScreen
 import com.zhangbin1027.earphoneannouncer.ui.screens.PermissionsScreen
+import com.zhangbin1027.earphoneannouncer.ui.screens.SenderRulesScreen
 import com.zhangbin1027.earphoneannouncer.ui.theme.GlassBackground
 import com.zhangbin1027.earphoneannouncer.ui.theme.GlassCardShape
 import com.zhangbin1027.earphoneannouncer.ui.theme.GlassPalette
@@ -71,6 +73,8 @@ fun EarphoneAnnouncerApp(
     var showPermissions by rememberSaveable { mutableStateOf(false) }
     var showHelp by rememberSaveable { mutableStateOf(false) }
     var showDiagnostics by rememberSaveable { mutableStateOf(false) }
+    var showSenderRules by rememberSaveable { mutableStateOf(false) }
+    var showGroupRules by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     val settings by settingsRepository.settings.collectAsState(initial = null)
     val appSettings by appSettingsRepository.settings.collectAsState(initial = null)
@@ -133,11 +137,14 @@ fun EarphoneAnnouncerApp(
         }
     }
 
-    val secondaryOpen = showPermissions || showHelp || showDiagnostics
+    val secondaryOpen = showPermissions || showHelp || showDiagnostics ||
+        showSenderRules || showGroupRules
     BackHandler(enabled = secondaryOpen) {
         showPermissions = false
         showHelp = false
         showDiagnostics = false
+        showSenderRules = false
+        showGroupRules = false
     }
 
     GlassBackground {
@@ -169,6 +176,18 @@ fun EarphoneAnnouncerApp(
 
                 showDiagnostics -> DiagnosticsScreen(onBack = { showDiagnostics = false })
 
+                showSenderRules -> SenderRulesScreen(
+                    repository = settingsRepository,
+                    settings = settings,
+                    onBack = { showSenderRules = false },
+                )
+
+                showGroupRules -> GroupRulesScreen(
+                    repository = settingsRepository,
+                    settings = settings,
+                    onBack = { showGroupRules = false },
+                )
+
                 else -> when (AppTab.entries.getOrElse(selectedTab) { AppTab.HOME }) {
                     AppTab.HOME -> HomeScreen(
                         settingsRepository = settingsRepository,
@@ -183,6 +202,9 @@ fun EarphoneAnnouncerApp(
                         repository = appSettingsRepository,
                         appSettings = appSettings,
                         refreshToken = refreshToken,
+                        settings = settings,
+                        onOpenSenderRules = { showSenderRules = true },
+                        onOpenGroupRules = { showGroupRules = true },
                     )
 
                     AppTab.BROADCAST -> BroadcastScreen(
