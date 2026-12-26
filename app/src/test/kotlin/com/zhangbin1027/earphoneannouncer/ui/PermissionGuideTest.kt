@@ -15,7 +15,7 @@ class PermissionGuideTest {
     )
 
     @Test
-    fun guide_hasFourOrderedItemsWithLiveStatus() {
+    fun guide_hasFiveOrderedItemsWithLiveStatusAndTwoManualItems() {
         val items = permissionGuideItems(PermissionSnapshot(true, false, true))
         assertEquals(
             listOf(
@@ -23,11 +23,16 @@ class PermissionGuideTest {
                 PermissionKind.NOTIFICATIONS,
                 PermissionKind.BATTERY,
                 PermissionKind.AUTOSTART,
+                PermissionKind.BACKGROUND_ACTIVITY,
             ),
             items.map { it.kind },
         )
-        assertEquals(listOf(true, false, true, false), items.map { it.ready })
-        assertEquals(listOf("已开启", "待开启", "已开启", "需手动确认"), items.map { it.statusLabel })
+        assertEquals(listOf(true, false, true, false, false), items.map { it.ready })
+        assertEquals(
+            listOf("已开启", "待开启", "已开启", "需手动确认", "需手动确认"),
+            items.map { it.statusLabel },
+        )
+        assertEquals(listOf(false, false, false, true, true), items.map { it.manual })
         items.forEach { assertTrue("${it.kind} needs steps", it.steps.size >= 3) }
     }
 
@@ -41,16 +46,77 @@ class PermissionGuideTest {
         assertFalse(items.getValue(PermissionKind.NOTIFICATIONS).pathUncertain)
 
         // Version-dependent paths are flagged and carry a fallback hint (app details page).
-        for (kind in listOf(PermissionKind.BATTERY, PermissionKind.AUTOSTART)) {
+        for (kind in listOf(
+            PermissionKind.BATTERY,
+            PermissionKind.AUTOSTART,
+            PermissionKind.BACKGROUND_ACTIVITY,
+        )) {
             val item = items.getValue(kind)
             assertTrue("$kind path should be flagged", item.pathUncertain)
             assertNotNull("$kind needs a fallback hint", item.fallbackHint)
             assertTrue(item.fallbackHint!!.contains("应用详情"))
         }
 
-        // Autostart is never auto-detected on MagicOS.
-        assertTrue(items.getValue(PermissionKind.AUTOSTART).manual)
-        assertFalse(items.getValue(PermissionKind.AUTOSTART).ready)
+        // Autostart / background activity are never auto-detected on MagicOS.
+        for (kind in listOf(PermissionKind.AUTOSTART, PermissionKind.BACKGROUND_ACTIVITY)) {
+            val item = items.getValue(kind)
+            assertTrue(item.manual)
+            assertFalse(item.ready)
+            assertNull(item.confirmedAtMs)
+        }
+    }
+
+    @Test
+    fun manualConfirmation_showsUserConfirmedWithMinuteTime_andNeverAutoChecks() {
+        val confirmedAt = 1_800_000_000_000L
+        val snapshot = allReady.copy(
+            manualConfirmations = ManualPermissionConfirmations()
+                .withConfirmed(ManualPermissionKind.AUTOSTART, confirmedAt),
+        )
+        val items = permissionGuideItems(snapshot).associateBy { it.kind }
+
+        val autostart = items.getValue(PermissionKind.AUTOSTART)
+        assertEquals(confirmedAt, autostart.confirmedAtMs)
+        assertTrue(autostart.statusLabel.startsWith("用户已确认"))
+        assertTrue(
+            Regex("\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}").containsMatchIn(autostart.statusLabel),
+        )
+        // Manual items never become auto-detected "ready" (no auto green check).
+        assertFalse(autostart.ready)
+        assertTrue(autostart.manual)
+
+        // Background activity remains unconfirmed independently.
+        val background = items.getValue(PermissionKind.BACKGROUND_ACTIVITY)
+        assertNull(background.confirmedAtMs)
+        assertEquals("需手动确认", background.statusLabel)
+        assertFalse(background.ready)
+    }
+
+    @Test
+    fun revokingManualConfirmation_returnsToNeedsManualConfirm() {
+        val confirmed = ManualPermissionConfirmations()
+            .withConfirmed(ManualPermissionKind.BACKGROUND_ACTIVITY, 1_800_000_000_000L)
+        val revoked = confirmed.without(ManualPermissionKind.BACKGROUND_ACTIVITY)
+        assertNull(revoked.confirmedAt(ManualPermissionKind.BACKGROUND_ACTIVITY))
+        assertEquals("需手动确认", manualConfirmStatusLabel(null))
+        assertNull(
+            permissionGuideItems(allReady.copy(manualConfirmations = revoked))
+                .first { it.kind == PermissionKind.BACKGROUND_ACTIVITY }
+                .confirmedAtMs,
+        )
+    }
+
+    @Test
+    fun reConfirmingManualPermission_updatesTimestamp() {
+        val first = 1_800_000_000_000L
+        val second = first + 3_600_000L
+        val confirmations = ManualPermissionConfirmations()
+            .withConfirmed(ManualPermissionKind.AUTOSTART, first)
+            .withConfirmed(ManualPermissionKind.AUTOSTART, second)
+        assertEquals(second, confirmations.confirmedAt(ManualPermissionKind.AUTOSTART))
+        val label = manualConfirmStatusLabel(confirmations.confirmedAt(ManualPermissionKind.AUTOSTART))
+        assertTrue(label.contains(formatManualConfirmTime(second)))
+        assertFalse(label.contains(formatManualConfirmTime(first)))
     }
 
     @Test
@@ -64,6 +130,15 @@ class PermissionGuideTest {
         )) {
             assertNotNull(permissionBanner(snapshot))
         }
+        // Manual confirmations never affect the detectable-permission banner.
+        assertNull(
+            permissionBanner(
+                allReady.copy(
+                    manualConfirmations = ManualPermissionConfirmations()
+                        .withConfirmed(ManualPermissionKind.AUTOSTART, 1_800_000_000_000L),
+                ),
+            ),
+        )
     }
 
     @Test
@@ -89,6 +164,7 @@ class PermissionGuideTest {
         assertEquals(PermissionAction.NOTIFICATIONS, actionFor(PermissionKind.NOTIFICATIONS))
         assertEquals(PermissionAction.BATTERY, actionFor(PermissionKind.BATTERY))
         assertEquals(PermissionAction.AUTOSTART, actionFor(PermissionKind.AUTOSTART))
+        assertEquals(PermissionAction.BACKGROUND_ACTIVITY, actionFor(PermissionKind.BACKGROUND_ACTIVITY))
     }
 
     @Test

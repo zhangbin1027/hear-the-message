@@ -14,6 +14,7 @@ import com.zhangbin1027.earphoneannouncer.announcement.StartupBufferOutcome
 import com.zhangbin1027.earphoneannouncer.diagnostics.AnnouncementDiagnostics
 import com.zhangbin1027.earphoneannouncer.diagnostics.DiagnosticCode
 import com.zhangbin1027.earphoneannouncer.service.AnnouncementForegroundService
+import com.zhangbin1027.earphoneannouncer.service.SelfCheckPolicy
 import com.zhangbin1027.earphoneannouncer.settings.AppAnnouncementSettingsRepository
 import com.zhangbin1027.earphoneannouncer.util.RetryBackoff
 import kotlinx.coroutines.CoroutineScope
@@ -87,9 +88,13 @@ class EarphoneNotificationListenerService : NotificationListenerService() {
         val gapMs = disconnectedAtMs?.let { (SystemClock.elapsedRealtime() - it).coerceAtLeast(0L) }
         if (gapMs != null) {
             // A disconnect→reconnect gap is a technical sign that the process may have been frozen.
+            val intervalMs = AnnouncementDiagnostics.snapshot().selfCheckIntervalMs
+                ?: SelfCheckPolicy.HEALTHY_INTERVAL_MS
             AnnouncementDiagnostics.record(
                 DiagnosticCode.LISTENER_RECONNECTED,
-                "$packageName gapMs=$gapMs",
+                "$packageName gapMs=$gapMs intervalMs=$intervalMs " +
+                    "gapThresholdMs=${SelfCheckPolicy.gapThresholdMs(intervalMs)} " +
+                    "suspicious=${SelfCheckPolicy.isGapSuspicious(gapMs, intervalMs)}",
             )
         }
         disconnectedAtMs = null

@@ -23,25 +23,63 @@ import com.zhangbin1027.earphoneannouncer.notification.ListenerRebindPolicy
 class AnnouncementForegroundService : Service() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var foregroundStarted = false
+    private var lastLoggedIntervalMs: Long? = null
+    private var wasHealthy = false
+    private var recoveryUntilMs = 0L
 
     /**
-     * Background freeze self-check: if the listener dropped, rebind immediately; if the
-     * runtime/TTS engine was reclaimed, rebuild it; then schedule the next wake-up.
+     * Background freeze self-check: if the listener dropped, rebind immediately (never masked
+     * by heartbeat frequency); if the runtime/TTS engine was reclaimed, rebuild it; then
+     * schedule the next wake-up at a healthy (60s) or dense (10s) interval.
      */
     private val selfCheckRunnable = object : Runnable {
         override fun run() {
+            if (!AnnouncementRuntime.isMasterEnabled()) return
             val accessGranted = ListenerBinding.isAccessGranted(this@AnnouncementForegroundService)
-            val state = AnnouncementDiagnostics.snapshot()
+            var state = AnnouncementDiagnostics.snapshot()
             if (ListenerRebindPolicy.shouldRebind(accessGranted, state.listenerConnected)) {
                 ListenerBinding.requestRebind(this@AnnouncementForegroundService, force = true)
             }
             AnnouncementRuntime.selfCheck()
-            mainHandler.postDelayed(this, ListenerRebindPolicy.BACKGROUND_SELF_CHECK_INTERVAL_MS)
+            state = AnnouncementDiagnostics.snapshot()
+            val now = android.os.SystemClock.elapsedRealtime()
+            val checkState = SelfCheckState(
+                listenerConnected = state.listenerConnected,
+                ttsReady = state.ttsReady,
+                recentRecovery = now < recoveryUntilMs,
+            )
+            val healthyNow = SelfCheckPolicy.isHealthy(checkState)
+            recoveryUntilMs = SelfCheckPolicy.nextRecoveryUntilMs(
+                previousRecoveryUntilMs = recoveryUntilMs,
+                wasHealthy = wasHealthy,
+                isHealthyNow = healthyNow,
+                nowMs = now,
+            )
+            wasHealthy = healthyNow
+
+            val finalState = checkState.copy(recentRecovery = now < recoveryUntilMs)
+            val mode = SelfCheckPolicy.mode(finalState)
+            val intervalMs = SelfCheckPolicy.intervalMs(finalState)
+            AnnouncementDiagnostics.setSelfCheckIntervalMs(intervalMs)
+            if (lastLoggedIntervalMs != intervalMs) {
+                lastLoggedIntervalMs = intervalMs
+                AnnouncementDiagnostics.record(
+                    DiagnosticCode.SELF_CHECK_SCHEDULED,
+                    "intervalMs=$intervalMs mode=${mode.name} " +
+                        "gapThresholdMs=${SelfCheckPolicy.gapThresholdMs(intervalMs)} " +
+                        "listenerConnected=${state.listenerConnected} ttsReady=${state.ttsReady}",
+                )
+            }
+            mainHandler.postDelayed(this, intervalMs)
         }
     }
 
     override fun onCreate() {
         super.onCreate()
+        if (!AnnouncementRuntime.isMasterEnabled()) {
+            stopSelf()
+            return
+        }
         createNotificationChannel()
         val notification = buildNotification()
         val started = try {
@@ -131,6 +169,7 @@ class AnnouncementForegroundService : Service() {
         private const val NOTIFICATION_ID = 1001
 
         fun start(context: Context) {
+            if (!AnnouncementRuntime.isMasterEnabled()) return
             val appContext = context.applicationContext
             val intent = Intent(appContext, AnnouncementForegroundService::class.java)
             val failure = runCatching {
