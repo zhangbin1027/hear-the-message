@@ -2,7 +2,7 @@
 
 安卓小工具：手机连接蓝牙耳机或有线耳机时，收到勾选 App 的通知自动语音播报来源（如微信是谁发的消息），不用掏手机看。
 
-当前版本：**1.1.0**（`versionCode 9`）· 包名 `com.zhangbin1027.earphoneannouncer` · Kotlin + Compose · minSdk 29（Android 10+）
+当前版本：**1.1.1**（`versionCode 10`）· 包名 `com.zhangbin1027.earphoneannouncer` · Kotlin + Compose · minSdk 29（Android 10+）
 
 ## 功能
 
@@ -20,12 +20,12 @@
 
 ## 安装到手机
 
-Release 包由本地密钥签名，APK 文件名为 `earphone-announcer-1.1.0-release.apk`（构建产物在 `app/build/outputs/apk/release/app-release.apk`）。
+Release 包由本地密钥签名，APK 文件名为 `earphone-announcer-1.1.1-release.apk`（构建产物在 `app/build/outputs/apk/release/app-release.apk`）。
 
 ### 方式 A：adb 一条命令
 
 ```bash
-adb install -r earphone-announcer-1.1.0-release.apk
+adb install -r earphone-announcer-1.1.1-release.apk
 ```
 
 （手机需开启「开发者选项 → USB 调试」，首次连接在手机上允许调试授权。`-r` 表示覆盖安装，保留设置。）
@@ -134,6 +134,8 @@ apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
 权限清单应只有：`QUERY_ALL_PACKAGES`、`RECEIVE_BOOT_COMPLETED`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_SPECIAL_USE`、`POST_NOTIFICATIONS` 及 AndroidX 自动生成的 `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`，**不含 `INTERNET` 或任何网络权限**。
 
 ## 状态与文档
+
+版本 1.1.1（`versionCode 10`）在 1.1.0 基础上只加一项诊断设备信息：诊断页与可复制的诊断日志新增「设备信息」——品牌、型号、Android 版本、SDK、构建号（`Build.BRAND/MODEL/VERSION.RELEASE/SDK_INT/DISPLAY` 等公开字段）；MagicOS 版本读不到就标「未知」，不编造；不新增权限，不读 IMEI/序列号等敏感标识，诊断仍只记元数据。
 
 版本 1.1.0（`versionCode 9`）在 1.0.7 基础上新增：① 权限手动确认——「自启动」「后台活动」拆为两项不可自动检测项，提供「我已开启」，确认后显示「用户已确认 · yyyy-MM-dd HH:mm」，可重新确认/撤销，DataStore 持久化，未确认显示「需手动确认」且不打自动勾；前 3 项仍自动检测；② 自检降频——健康状态（监听连接且 TTS 就绪）心跳降至 60 秒，异常（监听断开或 TTS 未就绪）与刚恢复后 120 秒恢复期保持 10 秒加密心跳，监听断开仍立即重绑不掩盖，gap 判定阈值随间隔调整（`interval * 3/2 + 5s`），诊断页显示当前自检间隔且间隔变化记 `SELF_CHECK_SCHEDULED`；③ 总开关关闭释放保活——停前台服务（取消自检定时）、释放音频焦点、停 TTS 队列，再开恢复保活与监听重绑且不清用户设置。未新增任何权限。
 

@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zhangbin1027.earphoneannouncer.R
 import com.zhangbin1027.earphoneannouncer.diagnostics.AnnouncementDiagnostics
+import com.zhangbin1027.earphoneannouncer.diagnostics.DeviceInfo
 import com.zhangbin1027.earphoneannouncer.diagnostics.DiagnosticEvent
 import com.zhangbin1027.earphoneannouncer.diagnostics.DiagnosticSeverity
 import com.zhangbin1027.earphoneannouncer.diagnostics.DiagnosticsBuffer
@@ -63,6 +64,7 @@ internal fun DiagnosticsScreen(onBack: () -> Unit) {
     val clipboard = LocalClipboardManager.current
     val state by AnnouncementDiagnostics.state.collectAsState()
     val permissionSnapshot = remember { PermissionInspector.read(context) }
+    val deviceInfo = state.deviceInfo ?: remember { DeviceInfo.UNKNOWN }
     val summary = remember(state, permissionSnapshot) {
         buildDiagnosticsSummary(state, permissionSnapshot.listenerEnabled)
     }
@@ -241,6 +243,27 @@ internal fun DiagnosticsScreen(onBack: () -> Unit) {
                         value = if (chimeOk) "已播放" else "播放失败",
                         ok = chimeOk,
                     )
+                }
+            }
+        }
+
+        item(key = "diag-device") {
+            GlassCard {
+                Text(
+                    text = "设备信息",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = GlassPalette.Ink,
+                )
+                Text(
+                    text = "仅读取系统公开字段；不读取 IMEI、序列号等敏感标识，无需额外权限。",
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                    color = GlassPalette.SecondaryText,
+                )
+                deviceInfo.fields().forEach { (label, value) ->
+                    GlassRowDivider()
+                    StatusRow(label = label, value = value, ok = null)
                 }
             }
         }
