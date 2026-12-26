@@ -4,7 +4,6 @@ import android.Manifest
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -40,7 +39,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.zhangbin1027.earphoneannouncer.R
+import com.zhangbin1027.earphoneannouncer.announcement.AnnouncementRuntime
 import com.zhangbin1027.earphoneannouncer.audio.AudioRoute
 import com.zhangbin1027.earphoneannouncer.audio.EarphoneConnection
 import com.zhangbin1027.earphoneannouncer.diagnostics.AnnouncementDiagnostics
@@ -49,22 +48,16 @@ import com.zhangbin1027.earphoneannouncer.settings.AnnouncementSettingsRepositor
 import com.zhangbin1027.earphoneannouncer.settings.AppAnnouncementSettingsRepository
 import com.zhangbin1027.earphoneannouncer.settings.ManualPermissionConfirmationsRepository
 import com.zhangbin1027.earphoneannouncer.ui.screens.AppsScreen
+import com.zhangbin1027.earphoneannouncer.ui.screens.BroadcastScreen
 import com.zhangbin1027.earphoneannouncer.ui.screens.DiagnosticsScreen
 import com.zhangbin1027.earphoneannouncer.ui.screens.HelpScreen
 import com.zhangbin1027.earphoneannouncer.ui.screens.HomeScreen
+import com.zhangbin1027.earphoneannouncer.ui.screens.MineScreen
 import com.zhangbin1027.earphoneannouncer.ui.screens.PermissionsScreen
-import com.zhangbin1027.earphoneannouncer.ui.screens.SettingsScreen
 import com.zhangbin1027.earphoneannouncer.ui.theme.GlassBackground
 import com.zhangbin1027.earphoneannouncer.ui.theme.GlassCardShape
 import com.zhangbin1027.earphoneannouncer.ui.theme.GlassPalette
 import kotlinx.coroutines.flow.StateFlow
-
-private enum class AppTab(val label: String, @DrawableRes val iconRes: Int) {
-    HOME("首页", R.drawable.ic_tab_home),
-    APPS("应用", R.drawable.ic_tab_apps),
-    SETTINGS("设置", R.drawable.ic_tab_settings),
-    PERMISSIONS("权限", R.drawable.ic_tab_shield),
-}
 
 @Composable
 fun EarphoneAnnouncerApp(
@@ -75,6 +68,7 @@ fun EarphoneAnnouncerApp(
     refreshToken: Int,
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(0) }
+    var showPermissions by rememberSaveable { mutableStateOf(false) }
     var showHelp by rememberSaveable { mutableStateOf(false) }
     var showDiagnostics by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
@@ -139,7 +133,9 @@ fun EarphoneAnnouncerApp(
         }
     }
 
-    BackHandler(enabled = showHelp || showDiagnostics) {
+    val secondaryOpen = showPermissions || showHelp || showDiagnostics
+    BackHandler(enabled = secondaryOpen) {
+        showPermissions = false
         showHelp = false
         showDiagnostics = false
     }
@@ -150,31 +146,37 @@ fun EarphoneAnnouncerApp(
                 .fillMaxSize()
                 .statusBarsPadding(),
         ) {
-            if (showHelp) {
-                HelpScreen(
+            when {
+                showPermissions -> PermissionsScreen(
+                    snapshot = permissionSnapshot,
+                    onAction = onPermissionAction,
+                    onConfirmManual = onConfirmManual,
+                    onRevokeManual = onRevokeManual,
+                    onBack = { showPermissions = false },
+                )
+
+                showHelp -> HelpScreen(
                     onBack = { showHelp = false },
                     onOpenPermissions = {
                         showHelp = false
-                        selectedTab = AppTab.PERMISSIONS.ordinal
+                        showPermissions = true
                     },
                     onOpenApps = {
                         showHelp = false
                         selectedTab = AppTab.APPS.ordinal
                     },
                 )
-            } else if (showDiagnostics) {
-                DiagnosticsScreen(onBack = { showDiagnostics = false })
-            } else {
-                when (AppTab.entries.getOrElse(selectedTab) { AppTab.HOME }) {
+
+                showDiagnostics -> DiagnosticsScreen(onBack = { showDiagnostics = false })
+
+                else -> when (AppTab.entries.getOrElse(selectedTab) { AppTab.HOME }) {
                     AppTab.HOME -> HomeScreen(
                         settingsRepository = settingsRepository,
                         settings = settings,
-                        appSettings = appSettings,
                         connection = connection,
                         audioRoute = audioRoute,
                         permissionSnapshot = permissionSnapshot,
-                        onOpenApps = { selectedTab = AppTab.APPS.ordinal },
-                        onOpenPermissions = { selectedTab = AppTab.PERMISSIONS.ordinal },
+                        onOpenPermissions = { showPermissions = true },
                     )
 
                     AppTab.APPS -> AppsScreen(
@@ -183,25 +185,30 @@ fun EarphoneAnnouncerApp(
                         refreshToken = refreshToken,
                     )
 
-                    AppTab.SETTINGS -> SettingsScreen(
+                    AppTab.BROADCAST -> BroadcastScreen(
                         settingsRepository = settingsRepository,
                         appSettingsRepository = appSettingsRepository,
                         settings = settings,
                         appSettings = appSettings,
-                        onOpenHelp = { showHelp = true },
-                        onOpenDiagnostics = { showDiagnostics = true },
                     )
 
-                    AppTab.PERMISSIONS -> PermissionsScreen(
-                        snapshot = permissionSnapshot,
-                        onAction = onPermissionAction,
-                        onConfirmManual = onConfirmManual,
-                        onRevokeManual = onRevokeManual,
+                    AppTab.MINE -> MineScreen(
+                        settings = settings,
+                        appSettings = appSettings,
+                        audioRoute = audioRoute,
+                        permissionSnapshot = permissionSnapshot,
+                        onOpenPermissions = { showPermissions = true },
+                        onOpenHelp = { showHelp = true },
+                        onOpenDiagnostics = { showDiagnostics = true },
+                        onRefreshSelfCheck = {
+                            permissionRefresh += 1
+                            AnnouncementRuntime.selfCheck()
+                        },
                     )
                 }
             }
         }
-        if (!showHelp && !showDiagnostics) {
+        if (!secondaryOpen) {
             GlassBottomBar(
                 selectedIndex = selectedTab,
                 onSelect = { selectedTab = it },
@@ -214,7 +221,7 @@ fun EarphoneAnnouncerApp(
     }
 }
 
-/** Floating frosted capsule navigation bar; the selected tab is blue and bold. */
+/** Floating frosted capsule navigation bar: 首页 / 应用 / 播报 / 我的; selected tab is deep teal. */
 @Composable
 private fun GlassBottomBar(
     selectedIndex: Int,
@@ -225,11 +232,11 @@ private fun GlassBottomBar(
         modifier = modifier
             .fillMaxWidth()
             .shadow(
-                elevation = 20.dp,
+                elevation = 18.dp,
                 shape = GlassCardShape,
                 clip = false,
-                ambientColor = Color(0x333B6FD8),
-                spotColor = Color(0x333B6FD8),
+                ambientColor = Color(0x1F0E6B62),
+                spotColor = Color(0x290E6B62),
             )
             .clip(GlassCardShape)
             .background(GlassPalette.GlassFillStrong)
@@ -244,7 +251,7 @@ private fun GlassBottomBar(
                     .weight(1f)
                     .clip(CircleShape)
                     .background(
-                        if (selected) GlassPalette.Primary.copy(alpha = 0.13f) else Color.Transparent,
+                        if (selected) GlassPalette.Primary.copy(alpha = 0.12f) else Color.Transparent,
                     )
                     .selectable(
                         selected = selected,

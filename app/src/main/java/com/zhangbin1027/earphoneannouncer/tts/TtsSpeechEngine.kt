@@ -94,6 +94,7 @@ class TtsSpeechEngine(
     private var speakerAllowed = allowSpeakerWhenNoEarphone()
     private var speechRate = 1.0f
     private var cooldownMs = DEFAULT_SAME_SENDER_COOLDOWN_MS
+    private var duckMusic = true
     private var activeUtteranceId: String? = null
     private var closed = false
     private var ttsInitAttempt = 0
@@ -213,6 +214,17 @@ class TtsSpeechEngine(
             } else {
                 drainQueue()
             }
+        }
+    }
+
+    /**
+     * Safe to call from any thread. When false, speaking does not request audio focus, so
+     * music keeps playing at its own volume instead of being ducked.
+     */
+    fun setDuckMusic(value: Boolean) {
+        mainHandler.post {
+            if (closed) return@post
+            duckMusic = value
         }
     }
 
@@ -619,7 +631,7 @@ class TtsSpeechEngine(
     /** Requests AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK once per continuous speech session. */
     @MainThread
     private fun ensureAudioFocusForSession() {
-        if (!AudioFocusPolicy.shouldRequest(focusSession)) return
+        if (!AudioFocusPolicy.shouldRequest(focusSession, duckMusic)) return
         val result = runCatching { audioManager.requestAudioFocus(audioFocusRequest) }
             .getOrDefault(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
         AnnouncementDiagnostics.setLastAudioFocusResult(result)

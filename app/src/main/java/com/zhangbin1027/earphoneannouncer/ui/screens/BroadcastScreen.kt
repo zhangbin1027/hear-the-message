@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
@@ -40,50 +39,55 @@ import com.zhangbin1027.earphoneannouncer.settings.AnnouncementSettingsRepositor
 import com.zhangbin1027.earphoneannouncer.settings.AppAnnouncementMode
 import com.zhangbin1027.earphoneannouncer.settings.AppAnnouncementSettings
 import com.zhangbin1027.earphoneannouncer.settings.AppAnnouncementSettingsRepository
+import com.zhangbin1027.earphoneannouncer.ui.TAB_CONTENT_BOTTOM_PADDING_DP
 import com.zhangbin1027.earphoneannouncer.ui.displayName
 import com.zhangbin1027.earphoneannouncer.ui.launchSettingWrite
 import com.zhangbin1027.earphoneannouncer.ui.theme.GlassCard
 import com.zhangbin1027.earphoneannouncer.ui.theme.GlassPalette
 import com.zhangbin1027.earphoneannouncer.ui.theme.GlassRowDivider
 import com.zhangbin1027.earphoneannouncer.ui.theme.GlassSegmentedControl
-import com.zhangbin1027.earphoneannouncer.ui.theme.GlassTag
 import com.zhangbin1027.earphoneannouncer.ui.theme.glassSliderColors
 import com.zhangbin1027.earphoneannouncer.ui.theme.glassSwitchColors
 import com.zhangbin1027.earphoneannouncer.ui.uniformModeFor
 import java.util.Locale
 
+/** 03 播报: content range, speech rate, same-sender cooldown, quiet hours and ducking. */
 @Composable
-internal fun SettingsScreen(
+internal fun BroadcastScreen(
     settingsRepository: AnnouncementSettingsRepository,
     appSettingsRepository: AppAnnouncementSettingsRepository,
     settings: AnnouncementSettings?,
     appSettings: AppAnnouncementSettings?,
-    onOpenHelp: () -> Unit,
-    onOpenDiagnostics: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 140.dp),
+        contentPadding = PaddingValues(
+            start = 20.dp,
+            end = 20.dp,
+            top = 18.dp,
+            bottom = TAB_CONTENT_BOTTOM_PADDING_DP.dp,
+        ),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        item(key = "settings-header") {
+        item(key = "broadcast-header") {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = "设置",
-                    fontSize = 30.sp,
+                    text = "播报",
+                    fontSize = 32.sp,
                     fontWeight = FontWeight.Bold,
                     color = GlassPalette.Ink,
                 )
                 Text(
-                    text = "所有设置仅保存在本机，修改后立即生效。",
-                    fontSize = 14.sp,
+                    text = "播报内容、语速、冷却与免打扰；所有设置仅保存在本机，修改后立即生效。",
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp,
                     color = GlassPalette.SecondaryText,
                 )
             }
         }
         if (settings == null) {
-            item(key = "settings-loading") {
+            item(key = "broadcast-loading") {
                 GlassCard {
                     Text(
                         text = "读取本机设置…",
@@ -93,7 +97,7 @@ internal fun SettingsScreen(
                 }
             }
         } else {
-            item(key = "settings-content-mode") {
+            item(key = "broadcast-content-mode") {
                 ContentModeCard(
                     appSettings = appSettings,
                     onApply = { mode ->
@@ -106,84 +110,17 @@ internal fun SettingsScreen(
                     },
                 )
             }
-            item(key = "settings-sliders") {
-                SlidersCard(settings = settings, repository = settingsRepository)
+            item(key = "broadcast-speech-rate") {
+                SpeechRateCard(settings = settings, repository = settingsRepository)
             }
-            item(key = "settings-quiet-hours") {
+            item(key = "broadcast-cooldown") {
+                CooldownCard(settings = settings, repository = settingsRepository)
+            }
+            item(key = "broadcast-quiet-hours") {
                 QuietHoursCard(settings = settings, repository = settingsRepository)
             }
-            item(key = "settings-group-chat") {
-                GroupChatPolicyCard()
-            }
-        }
-        item(key = "settings-help") {
-            GlassCard(
-                onClick = onOpenHelp,
-                onClickLabel = "打开使用说明",
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Text(
-                            text = "使用说明",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = GlassPalette.Ink,
-                        )
-                        Text(
-                            text = "授权步骤、播报规则、隐私说明与不播报排查",
-                            fontSize = 12.sp,
-                            color = GlassPalette.SecondaryText,
-                        )
-                    }
-                    Icon(
-                        painter = painterResource(R.drawable.ic_chevron_right),
-                        contentDescription = null,
-                        tint = GlassPalette.SecondaryText.copy(alpha = 0.65f),
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            }
-        }
-        item(key = "settings-diagnostics") {
-            GlassCard(
-                onClick = onOpenDiagnostics,
-                onClickLabel = "打开本地诊断信息",
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Text(
-                            text = "诊断信息（本地）",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = GlassPalette.Ink,
-                        )
-                        Text(
-                            text = "监听连接、最近通知是否被拦、TTS 状态；不含通知内容",
-                            fontSize = 12.sp,
-                            color = GlassPalette.SecondaryText,
-                        )
-                    }
-                    Icon(
-                        painter = painterResource(R.drawable.ic_chevron_right),
-                        contentDescription = null,
-                        tint = GlassPalette.SecondaryText.copy(alpha = 0.65f),
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
+            item(key = "broadcast-ducking") {
+                DuckingCard(settings = settings, repository = settingsRepository)
             }
         }
     }
@@ -207,7 +144,7 @@ private fun ContentModeCard(
     GlassCard {
         Text(
             text = "播报内容",
-            fontSize = 16.sp,
+            fontSize = 17.sp,
             fontWeight = FontWeight.SemiBold,
             color = GlassPalette.Ink,
         )
@@ -215,9 +152,10 @@ private fun ContentModeCard(
         Text(
             text = hint,
             fontSize = 12.sp,
+            lineHeight = 18.sp,
             color = GlassPalette.SecondaryText,
         )
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(14.dp))
         GlassSegmentedControl(
             options = AppAnnouncementMode.entries.map { it.displayName() },
             selectedIndex = uniform?.ordinal,
@@ -228,16 +166,12 @@ private fun ContentModeCard(
 }
 
 @Composable
-private fun SlidersCard(
+private fun SpeechRateCard(
     settings: AnnouncementSettings,
     repository: AnnouncementSettingsRepository,
 ) {
     val scope = rememberCoroutineScope()
     var speechRate by remember(settings.speechRate) { mutableFloatStateOf(settings.speechRate) }
-    var cooldownSeconds by remember(settings.cooldownMs) {
-        mutableFloatStateOf(settings.cooldownMs / 1_000f)
-    }
-
     GlassCard {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -247,7 +181,7 @@ private fun SlidersCard(
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = "语速",
-                    fontSize = 16.sp,
+                    fontSize = 17.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = GlassPalette.Ink,
                 )
@@ -259,7 +193,7 @@ private fun SlidersCard(
             }
             Text(
                 text = String.format(Locale.US, "%.1f×", speechRate),
-                fontSize = 16.sp,
+                fontSize = 17.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = GlassPalette.Primary,
             )
@@ -276,7 +210,19 @@ private fun SlidersCard(
             colors = glassSliderColors(),
             modifier = Modifier.fillMaxWidth(),
         )
-        GlassRowDivider(Modifier.padding(vertical = 10.dp))
+    }
+}
+
+@Composable
+private fun CooldownCard(
+    settings: AnnouncementSettings,
+    repository: AnnouncementSettingsRepository,
+) {
+    val scope = rememberCoroutineScope()
+    var cooldownSeconds by remember(settings.cooldownMs) {
+        mutableFloatStateOf(settings.cooldownMs / 1_000f)
+    }
+    GlassCard {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -284,20 +230,21 @@ private fun SlidersCard(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = "同一会话发送人冷却",
-                    fontSize = 16.sp,
+                    text = "同一发送人冷却",
+                    fontSize = 17.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = GlassPalette.Ink,
                 )
                 Text(
                     text = "同一应用同一会话里同一个人连发只播一次，不同群互不影响",
                     fontSize = 12.sp,
+                    lineHeight = 18.sp,
                     color = GlassPalette.SecondaryText,
                 )
             }
             Text(
                 text = "${cooldownSeconds.toLong()} 秒",
-                fontSize = 16.sp,
+                fontSize = 17.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = GlassPalette.Primary,
             )
@@ -320,6 +267,53 @@ private fun SlidersCard(
             fontSize = 12.sp,
             color = GlassPalette.SecondaryText,
         )
+    }
+}
+
+@Composable
+private fun DuckingCard(
+    settings: AnnouncementSettings,
+    repository: AnnouncementSettingsRepository,
+) {
+    val scope = rememberCoroutineScope()
+    GlassCard(contentPadding = PaddingValues(horizontal = 18.dp, vertical = 4.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text(
+                    text = "音乐时降低音量",
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = GlassPalette.Ink,
+                )
+                Text(
+                    text = if (settings.duckMusicWhileSpeaking) {
+                        "播报时压低正在播放的音乐，播完自动恢复"
+                    } else {
+                        "已关闭：播报不改变音乐音量，音乐照常播放"
+                    },
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                    color = GlassPalette.SecondaryText,
+                )
+            }
+            Switch(
+                checked = settings.duckMusicWhileSpeaking,
+                onCheckedChange = { enabled ->
+                    scope.launchSettingWrite {
+                        repository.setDuckMusicWhileSpeaking(enabled)
+                    }
+                },
+                colors = glassSwitchColors(),
+            )
+        }
     }
 }
 
@@ -352,11 +346,11 @@ private fun QuietHoursCard(
         ) {
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 Text(
                     text = "免打扰时段",
-                    fontSize = 16.sp,
+                    fontSize = 17.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = GlassPalette.Ink,
                 )
@@ -468,35 +462,6 @@ private fun QuietHoursCard(
                     )
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun GroupChatPolicyCard() {
-    GlassCard {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text(
-                    text = "群聊只播群名",
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = GlassPalette.Ink,
-                )
-                Text(
-                    text = "当前版本群聊消息跟随应用的播报内容设置；独立开关待后续版本接入。",
-                    fontSize = 12.sp,
-                    color = GlassPalette.SecondaryText,
-                )
-            }
-            Spacer(Modifier.width(10.dp))
-            GlassTag(text = "待接入")
         }
     }
 }

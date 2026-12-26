@@ -13,11 +13,14 @@ data class AnnouncementSettings(
     ),
     /** Off by default: no speaker playback unless the user explicitly confirms the warning. */
     val allowSpeakerWhenNoEarphone: Boolean = AnnouncementSettingsPolicy.DEFAULT_ALLOW_SPEAKER,
+    /** On by default: duck music while speaking (AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK). */
+    val duckMusicWhileSpeaking: Boolean = AnnouncementSettingsPolicy.DEFAULT_DUCK_MUSIC,
 )
 
 object AnnouncementSettingsPolicy {
     const val DEFAULT_ENABLED = true
     const val DEFAULT_ALLOW_SPEAKER = false
+    const val DEFAULT_DUCK_MUSIC = true
     const val DEFAULT_SPEECH_RATE = 1.0f
     const val DEFAULT_COOLDOWN_MS = 30_000L
     const val DEFAULT_QUIET_START_MINUTE = 23 * 60

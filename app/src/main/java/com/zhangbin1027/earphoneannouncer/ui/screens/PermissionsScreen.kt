@@ -39,10 +39,12 @@ import com.zhangbin1027.earphoneannouncer.ui.PermissionAction
 import com.zhangbin1027.earphoneannouncer.ui.PermissionGuideItem
 import com.zhangbin1027.earphoneannouncer.ui.PermissionKind
 import com.zhangbin1027.earphoneannouncer.ui.PermissionSnapshot
+import com.zhangbin1027.earphoneannouncer.ui.SECONDARY_CONTENT_BOTTOM_PADDING_DP
 import com.zhangbin1027.earphoneannouncer.ui.actionFor
 import com.zhangbin1027.earphoneannouncer.ui.backgroundFreezeCheck
 import com.zhangbin1027.earphoneannouncer.ui.permissionGuideItems
 import com.zhangbin1027.earphoneannouncer.ui.permissionReadyCount
+import com.zhangbin1027.earphoneannouncer.ui.theme.GlassBackButton
 import com.zhangbin1027.earphoneannouncer.ui.theme.GlassCard
 import com.zhangbin1027.earphoneannouncer.ui.theme.GlassPalette
 import com.zhangbin1027.earphoneannouncer.ui.theme.GlassPrimaryButton
@@ -55,6 +57,7 @@ internal fun PermissionsScreen(
     onAction: (PermissionAction) -> Unit,
     onConfirmManual: (PermissionKind) -> Unit = {},
     onRevokeManual: (PermissionKind) -> Unit = {},
+    onBack: () -> Unit = {},
 ) {
     var expandedKinds by rememberSaveable { mutableStateOf(listOf<String>()) }
     val items = permissionGuideItems(snapshot)
@@ -62,17 +65,38 @@ internal fun PermissionsScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 140.dp),
+        contentPadding = PaddingValues(
+            start = 20.dp,
+            end = 20.dp,
+            top = 12.dp,
+            bottom = SECONDARY_CONTENT_BOTTOM_PADDING_DP.dp,
+        ),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        item(key = "permissions-top-bar") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                GlassBackButton(onBack = onBack)
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "权限状态",
+                        fontSize = 28.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = GlassPalette.Ink,
+                    )
+                    Text(
+                        text = "让它稳定工作 · 逐项检查系统授权",
+                        fontSize = 12.sp,
+                        color = GlassPalette.SecondaryText,
+                    )
+                }
+            }
+        }
         item(key = "permissions-header") {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = "让它稳定工作",
-                    fontSize = 30.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = GlassPalette.Ink,
-                )
                 Text(
                     text = "荣耀 MagicOS 后台管理较严，以下项目逐项开启后，播报才能长期稳定。前 3 项自动检测；自启动与后台活动无法自动检测，需手动确认。点未开启的项目可展开步骤。",
                     fontSize = 13.sp,
@@ -81,7 +105,7 @@ internal fun PermissionsScreen(
                 )
                 GlassTag(
                     text = "已开启 $readyCount/3 项（自动检测） · 自启动/后台活动需手动确认",
-                    container = GlassPalette.Primary.copy(alpha = 0.12f),
+                    container = GlassPalette.Primary.copy(alpha = 0.10f),
                     contentColor = GlassPalette.Primary,
                 )
             }
@@ -177,7 +201,7 @@ private fun PermissionGuideCard(
         // User-confirmed manual item: blue info style, never a green auto-detect check.
         GlassCard(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-            fill = Color.White.copy(alpha = 0.74f),
+            fill = Color.White.copy(alpha = 0.78f),
             stroke = GlassPalette.Primary.copy(alpha = 0.45f),
             strokeWidth = 1.2.dp,
         ) {
@@ -266,8 +290,8 @@ private fun PermissionGuideCard(
                         )
                         GlassTag(
                             text = item.statusLabel,
-                            container = Color(0x2634C759),
-                            contentColor = GlassPalette.SuccessText,
+                            container = GlassPalette.Primary.copy(alpha = 0.10f),
+                            contentColor = GlassPalette.Primary,
                         )
                     }
                     Text(
@@ -285,8 +309,8 @@ private fun PermissionGuideCard(
     // Missing (or unconfirmed manual): warm highlight, expandable steps, "去开启" (+ "我已开启").
     GlassCard(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-        fill = Color.White.copy(alpha = 0.74f),
-        stroke = Color(0xB3FF9500),
+        fill = Color.White.copy(alpha = 0.78f),
+        stroke = GlassPalette.Warning.copy(alpha = 0.45f),
         strokeWidth = 1.2.dp,
     ) {
         Row(
@@ -319,7 +343,7 @@ private fun PermissionGuideCard(
                     )
                     GlassTag(
                         text = item.statusLabel,
-                        container = if (item.manual) Color(0x1F64748B) else Color(0x2BFF9500),
+                        container = if (item.manual) GlassPalette.SecondaryText.copy(alpha = 0.10f) else GlassPalette.Warning.copy(alpha = 0.14f),
                         contentColor = if (item.manual) {
                             GlassPalette.SecondaryText
                         } else {
@@ -376,8 +400,8 @@ private fun PermissionGuideCard(
 
 @Composable
 private fun StatusDot(ready: Boolean, statusLabel: String) {
-    val container = if (ready) Color(0x2934C759) else Color(0x2EFF9500)
-    val tint = if (ready) GlassPalette.SuccessIcon else GlassPalette.WarningIcon
+    val container = if (ready) GlassPalette.Primary.copy(alpha = 0.12f) else GlassPalette.Warning.copy(alpha = 0.14f)
+    val tint = if (ready) GlassPalette.Primary else GlassPalette.WarningIcon
     Box(
         modifier = Modifier
             .size(30.dp)
@@ -432,7 +456,7 @@ private fun FallbackNote(text: String) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Color(0x14FF9500), RoundedCornerShape(12.dp))
+            .background(GlassPalette.Warning.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
             .padding(10.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.Top,
