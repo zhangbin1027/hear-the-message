@@ -70,9 +70,10 @@ android {
         }
     }
     // Local/offline release packaging must not depend on downloading lint runtime artifacts.
+    // Debug lint is a real gate (local scripts/verify.ps1 and CI): lint errors fail the build.
     lint {
         checkReleaseBuilds = false
-        abortOnError = false
+        abortOnError = true
     }
 }
 

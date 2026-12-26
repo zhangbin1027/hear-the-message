@@ -27,7 +27,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -426,23 +425,13 @@ private fun AppIcon(
     catalog: InstalledAppCatalog,
     iconCache: MutableMap<String, ImageBitmap>,
 ) {
-    val bitmap by produceState<ImageBitmap?>(
-        initialValue = iconCache[item.packageName],
-        key1 = item.packageName,
-        key2 = catalog,
-    ) {
-        if (value == null) {
-            val decoded = withContext(Dispatchers.Default) {
-                catalog.loadIcon(item.packageName)?.let { drawable ->
-                    runCatching {
-                        drawable.toBitmap(width = ICON_BITMAP_SIZE, height = ICON_BITMAP_SIZE)
-                            .asImageBitmap()
-                    }.getOrNull()
-                }
-            }
-            // Touched on main after the background decode returns.
-            if (decoded != null) iconCache[item.packageName] = decoded
-            value = decoded
+    // Cached icons render immediately; uncached ones decode off the main thread and update state.
+    var bitmap by remember(item.packageName, catalog) {
+        mutableStateOf(iconCache[item.packageName])
+    }
+    LaunchedEffect(item.packageName, catalog) {
+        if (bitmap == null) {
+            bitmap = decodeAppIcon(item.packageName, catalog, iconCache)
         }
     }
     val loaded = bitmap
@@ -530,6 +519,24 @@ private fun groupRuleSummary(settings: AnnouncementSettings?): String {
     if (rule.mentionOnly) parts += "仅@我时播"
     if (rule.senderOnly) parts += "只播发送人"
     return parts.joinToString(" · ")
+}
+
+/** Decodes one app icon off the main thread and caches it on main; null when unavailable. */
+private suspend fun decodeAppIcon(
+    packageName: String,
+    catalog: InstalledAppCatalog,
+    iconCache: MutableMap<String, ImageBitmap>,
+): ImageBitmap? {
+    val decoded = withContext(Dispatchers.Default) {
+        catalog.loadIcon(packageName)?.let { drawable ->
+            runCatching {
+                drawable.toBitmap(width = ICON_BITMAP_SIZE, height = ICON_BITMAP_SIZE)
+                    .asImageBitmap()
+            }.getOrNull()
+        }
+    }
+    if (decoded != null) iconCache[packageName] = decoded
+    return decoded
 }
 
 private fun InstalledAppEntry.toListItem(): AppListItem = AppListItem(
