@@ -46,6 +46,8 @@ class AnnouncementSettingsRepository(context: Context) {
                     ),
                     allowSpeakerWhenNoEarphone = preferences[Keys.ALLOW_SPEAKER_NO_EARPHONE]
                         ?: AnnouncementSettingsPolicy.DEFAULT_ALLOW_SPEAKER,
+                    duckMusicWhileSpeaking = preferences[Keys.DUCK_MUSIC]
+                        ?: AnnouncementSettingsPolicy.DEFAULT_DUCK_MUSIC,
                 ),
             )
         }
@@ -92,6 +94,12 @@ class AnnouncementSettingsRepository(context: Context) {
         }
     }
 
+    suspend fun setDuckMusicWhileSpeaking(value: Boolean) {
+        appContext.announcementSettingsDataStore.edit { preferences ->
+            preferences[Keys.DUCK_MUSIC] = value
+        }
+    }
+
     private object Keys {
         val ENABLED = booleanPreferencesKey("enabled")
         val SPEECH_RATE = floatPreferencesKey("speech_rate")
@@ -100,5 +108,6 @@ class AnnouncementSettingsRepository(context: Context) {
         val QUIET_START = intPreferencesKey("quiet_start_minute")
         val QUIET_END = intPreferencesKey("quiet_end_minute")
         val ALLOW_SPEAKER_NO_EARPHONE = booleanPreferencesKey("allow_speaker_no_earphone")
+        val DUCK_MUSIC = booleanPreferencesKey("duck_music_while_speaking")
     }
 }
