@@ -11,19 +11,26 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,9 +55,11 @@ import com.zhangbin1027.earphoneannouncer.diagnostics.formatDiagnosticTime
 import com.zhangbin1027.earphoneannouncer.service.SelfCheckPolicy
 import com.zhangbin1027.earphoneannouncer.ui.APP_VERSION_NAME
 import com.zhangbin1027.earphoneannouncer.ui.PermissionInspector
+import com.zhangbin1027.earphoneannouncer.ui.SECONDARY_CONTENT_BOTTOM_PADDING_DP
 import com.zhangbin1027.earphoneannouncer.ui.theme.GlassCard
 import com.zhangbin1027.earphoneannouncer.ui.theme.GlassPalette
 import com.zhangbin1027.earphoneannouncer.ui.theme.GlassPrimaryButton
+import com.zhangbin1027.earphoneannouncer.ui.theme.GlassSecondaryButton
 import com.zhangbin1027.earphoneannouncer.ui.theme.GlassRowDivider
 import com.zhangbin1027.earphoneannouncer.ui.theme.GlassTag
 
@@ -68,10 +77,16 @@ internal fun DiagnosticsScreen(onBack: () -> Unit) {
     val summary = remember(state, permissionSnapshot) {
         buildDiagnosticsSummary(state, permissionSnapshot.listenerEnabled)
     }
+    var showClearConfirm by rememberSaveable { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 48.dp),
+        contentPadding = PaddingValues(
+            start = 20.dp,
+            end = 20.dp,
+            top = 12.dp,
+            bottom = SECONDARY_CONTENT_BOTTOM_PADDING_DP.dp,
+        ),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item(key = "diag-top-bar") {
@@ -100,7 +115,7 @@ internal fun DiagnosticsScreen(onBack: () -> Unit) {
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = "诊断信息",
+                        text = "诊断日志",
                         fontSize = 28.sp,
                         fontWeight = FontWeight.Bold,
                         color = GlassPalette.Ink,
@@ -270,34 +285,33 @@ internal fun DiagnosticsScreen(onBack: () -> Unit) {
 
         item(key = "diag-copy") {
             GlassCard(contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Text(
-                            text = "一键复制全部诊断日志",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = GlassPalette.Ink,
-                        )
-                        Text(
-                            text = "包含当前状态与全部 ${state.events.size} 条事件（最多 ${DiagnosticsBuffer.DEFAULT_CAPACITY} 条），只有字段名、类型、长度与状态，不含标题、正文或发送人。",
-                            fontSize = 12.sp,
-                            lineHeight = 17.sp,
-                            color = GlassPalette.SecondaryText,
-                        )
-                    }
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        text = "脱敏复制全部诊断日志",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = GlassPalette.Ink,
+                    )
+                    Text(
+                        text = "包含当前状态、设备信息与全部 ${state.events.size} 条事件（最多 ${DiagnosticsBuffer.DEFAULT_CAPACITY} 条），只有字段名、类型、长度与状态，已脱敏：不含标题、正文或发送人。",
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                        color = GlassPalette.SecondaryText,
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     GlassPrimaryButton(
-                        text = "复制全部日志",
+                        text = "脱敏复制",
                         onClick = {
                             clipboard.setText(AnnotatedString(summary))
-                            Toast.makeText(context, "全部诊断日志已复制", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "脱敏诊断日志已复制", Toast.LENGTH_SHORT).show()
                         },
+                    )
+                    GlassSecondaryButton(
+                        text = "清空日志",
+                        onClick = { showClearConfirm = true },
+                        enabled = state.events.isNotEmpty(),
                     )
                 }
             }
@@ -341,13 +355,42 @@ internal fun DiagnosticsScreen(onBack: () -> Unit) {
 
         item(key = "diag-footer") {
             Text(
-                text = "诊断信息不联网、不写文件、不记录通知内容；重启 App 或系统回收进程后自动清空。",
+                text = "诊断日志不联网、不写文件、不记录通知内容（已脱敏）；清空后仅保留当前状态，重启 App 或系统回收进程后自动清空。",
                 modifier = Modifier.padding(horizontal = 4.dp),
                 fontSize = 12.sp,
                 lineHeight = 18.sp,
                 color = GlassPalette.SecondaryText,
             )
         }
+    }
+    if (showClearConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearConfirm = false },
+            containerColor = GlassPalette.Pearl,
+            title = { Text(text = "清空诊断日志？", color = GlassPalette.Ink) },
+            text = {
+                Text(
+                    text = "将清空当前内存中的全部事件记录（保留运行状态与设备信息），不可恢复。",
+                    color = GlassPalette.SecondaryText,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showClearConfirm = false
+                        AnnouncementDiagnostics.clearEvents()
+                        Toast.makeText(context, "诊断日志已清空", Toast.LENGTH_SHORT).show()
+                    },
+                ) {
+                    Text(text = "清空", color = GlassPalette.Primary)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearConfirm = false }) {
+                    Text(text = "取消", color = GlassPalette.SecondaryText)
+                }
+            },
+        )
     }
 }
 

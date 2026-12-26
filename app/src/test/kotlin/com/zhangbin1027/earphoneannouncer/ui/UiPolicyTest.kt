@@ -1,6 +1,10 @@
 package com.zhangbin1027.earphoneannouncer.ui
 
 import com.zhangbin1027.earphoneannouncer.announcement.QuietHours
+import com.zhangbin1027.earphoneannouncer.audio.AudioRoute
+import com.zhangbin1027.earphoneannouncer.audio.AudioRouteKind
+import com.zhangbin1027.earphoneannouncer.audio.EarphoneConnection
+import com.zhangbin1027.earphoneannouncer.diagnostics.DiagnosticsState
 import com.zhangbin1027.earphoneannouncer.settings.AppAnnouncementMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -9,6 +13,107 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UiPolicyTest {
+    private val headsetRoute = AudioRoute(
+        kind = AudioRouteKind.HEADSET,
+        connection = EarphoneConnection.BLUETOOTH,
+        deviceName = "HUAWEI FreeClip 2",
+    )
+    private val speakerRoute = AudioRoute(
+        kind = AudioRouteKind.SPEAKER,
+        connection = EarphoneConnection.NONE,
+    )
+
+    @Test
+    fun selfCheck_allGreenWhenEveryLiveSignalIsHealthy() {
+        val items = selfCheckItems(
+            snapshot = PermissionSnapshot(true, true, true),
+            diagnostics = DiagnosticsState(
+                listenerConnected = true,
+                foregroundServiceRunning = true,
+                ttsReady = true,
+                ttsInitAttempts = 1,
+            ),
+            route = headsetRoute,
+            allowSpeaker = false,
+            selectedCount = 3,
+        )
+        assertEquals(
+            listOf("listener_permission", "listener_connection", "keep_alive", "tts", "route", "selected_apps"),
+            items.map { it.key },
+        )
+        assertTrue(items.all { it.ok == true })
+        assertEquals("就绪（第 1 次尝试）", items.first { it.key == "tts" }.value)
+        assertEquals("3 个应用", items.first { it.key == "selected_apps" }.value)
+        assertEquals("HUAWEI FreeClip 2", items.first { it.key == "route" }.value)
+    }
+
+    @Test
+    fun selfCheck_reportsRealFailuresInsteadOfFakingPasses() {
+        val items = selfCheckItems(
+            snapshot = PermissionSnapshot(listenerEnabled = false, notificationsEnabled = true, batteryUnrestricted = false),
+            diagnostics = DiagnosticsState(
+                listenerConnected = false,
+                foregroundServiceRunning = false,
+                ttsReady = false,
+                ttsInitAttempts = 2,
+            ),
+            route = speakerRoute,
+            allowSpeaker = false,
+            selectedCount = 0,
+        )
+        assertFalse(items.first { it.key == "listener_permission" }.ok!!)
+        assertFalse(items.first { it.key == "listener_connection" }.ok!!)
+        assertFalse(items.first { it.key == "keep_alive" }.ok!!)
+        assertFalse(items.first { it.key == "tts" }.ok!!)
+        assertEquals("未就绪（已尝试 2 次）", items.first { it.key == "tts" }.value)
+        assertFalse(items.first { it.key == "route" }.ok!!)
+        assertEquals("扬声器（未连接耳机）", items.first { it.key == "route" }.value)
+        assertFalse(items.first { it.key == "selected_apps" }.ok!!)
+        assertEquals("未勾选任何应用", items.first { it.key == "selected_apps" }.value)
+    }
+
+    @Test
+    fun selfCheck_speakerRoutePassesOnlyWhenUserAllowedSpeaker() {
+        val diagnostics = DiagnosticsState(
+            listenerConnected = true,
+            foregroundServiceRunning = true,
+            ttsReady = true,
+            ttsInitAttempts = 1,
+        )
+        val blocked = selfCheckItems(
+            PermissionSnapshot(true, true, true),
+            diagnostics,
+            speakerRoute,
+            allowSpeaker = false,
+            selectedCount = 1,
+        )
+        assertFalse(blocked.first { it.key == "route" }.ok!!)
+        val allowed = selfCheckItems(
+            PermissionSnapshot(true, true, true),
+            diagnostics,
+            speakerRoute,
+            allowSpeaker = true,
+            selectedCount = 1,
+        )
+        assertTrue(allowed.first { it.key == "route" }.ok!!)
+    }
+
+    @Test
+    fun selfCheck_unknownRouteAndUnknownSelectionStayUnknown() {
+        val items = selfCheckItems(
+            snapshot = PermissionSnapshot(true, true, true),
+            diagnostics = DiagnosticsState(ttsReady = false, ttsInitAttempts = 0),
+            route = AudioRoute(AudioRouteKind.UNKNOWN, EarphoneConnection.NONE),
+            allowSpeaker = true,
+            selectedCount = null,
+        )
+        assertFalse(items.first { it.key == "route" }.ok!!)
+        assertEquals("未知路由", items.first { it.key == "route" }.value)
+        assertNull(items.first { it.key == "selected_apps" }.ok)
+        assertEquals("读取中", items.first { it.key == "selected_apps" }.value)
+        assertEquals("未启动", items.first { it.key == "tts" }.value)
+    }
+
     @Test
     fun badge_prioritizesDisabledOverQuietHours() {
         assertEquals(AnnouncementBadge.OFF, announcementBadge(enabled = false, quietNow = true))

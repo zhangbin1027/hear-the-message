@@ -57,6 +57,7 @@ import com.zhangbin1027.earphoneannouncer.apps.InstalledAppPolicy
 import com.zhangbin1027.earphoneannouncer.settings.AppAnnouncementMode
 import com.zhangbin1027.earphoneannouncer.settings.AppAnnouncementSettings
 import com.zhangbin1027.earphoneannouncer.settings.AppAnnouncementSettingsRepository
+import com.zhangbin1027.earphoneannouncer.ui.TAB_CONTENT_BOTTOM_PADDING_DP
 import com.zhangbin1027.earphoneannouncer.ui.displayName
 import com.zhangbin1027.earphoneannouncer.ui.launchSettingWrite
 import com.zhangbin1027.earphoneannouncer.ui.theme.GlassCard
@@ -121,21 +122,33 @@ internal fun AppsScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 140.dp),
+        contentPadding = PaddingValues(
+            start = 20.dp,
+            end = 20.dp,
+            top = 18.dp,
+            bottom = TAB_CONTENT_BOTTOM_PADDING_DP.dp,
+        ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item(key = "apps-header") {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = "应用",
-                    fontSize = 30.sp,
+                    fontSize = 32.sp,
                     fontWeight = FontWeight.Bold,
                     color = GlassPalette.Ink,
                 )
                 Text(
-                    text = "勾选需要播报的应用，默认已预选微信",
-                    fontSize = 14.sp,
+                    text = "勾选需要播报的应用，默认已预选微信；点应用名可切换播报方式",
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp,
                     color = GlassPalette.SecondaryText,
+                )
+                Text(
+                    text = "更细的群聊/会话控制将在后续版本提供，当前仅提供应用级开关与播报方式。",
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                    color = GlassPalette.SecondaryText.copy(alpha = 0.85f),
                 )
             }
         }

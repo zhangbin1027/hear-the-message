@@ -2,7 +2,7 @@
 
 安卓小工具：手机连接蓝牙耳机或有线耳机时，收到勾选 App 的通知自动语音播报来源（如微信是谁发的消息），不用掏手机看。
 
-当前版本：**1.1.1**（`versionCode 10`）· 包名 `com.zhangbin1027.earphoneannouncer` · Kotlin + Compose · minSdk 29（Android 10+）
+当前版本：**1.2.0**（`versionCode 11`）· 包名 `com.zhangbin1027.earphoneannouncer` · Kotlin + Compose · minSdk 29（Android 10+）
 
 ## 功能
 
@@ -20,12 +20,12 @@
 
 ## 安装到手机
 
-Release 包由本地密钥签名，APK 文件名为 `earphone-announcer-1.1.1-release.apk`（构建产物在 `app/build/outputs/apk/release/app-release.apk`）。
+Release 包由本地密钥签名，APK 文件名为 `earphone-announcer-1.2.0-release.apk`（构建产物在 `app/build/outputs/apk/release/app-release.apk`）。
 
 ### 方式 A：adb 一条命令
 
 ```bash
-adb install -r earphone-announcer-1.1.1-release.apk
+adb install -r earphone-announcer-1.2.0-release.apk
 ```
 
 （手机需开启「开发者选项 → USB 调试」，首次连接在手机上允许调试授权。`-r` 表示覆盖安装，保留设置。）
@@ -68,7 +68,7 @@ MagicOS 不提供自启动与后台活动状态查询，这两项绝不冒充自
 
 - 播报前确认真实输出路由；路由为扬声器且「不连接耳机也能播报」关闭时拦下不播，诊断日志记录拦截原因；
 - 默认只在耳机里出声；首页总开关关闭后所有应用静默，并停止前台保活服务（取消自检定时）、释放音频焦点、停 TTS 队列；重新打开总开关即恢复监听与保活，不清除用户设置（无需重启 App）；
-- 冷却键=应用+会话（群名）+发送人：默认 30 秒内同一应用同一会话同一发送人只播一次（可在设置页调 0–300 秒），不同群同名发送人互不影响；
+- 冷却键=应用+会话（群名）+发送人：默认 30 秒内同一应用同一会话同一发送人只播一次（可在「播报」页调 0–300 秒），不同群同名发送人互不影响；
 - 去重：同一通知重复投递、摘要/子通知、更新通知不会重复播报；
 - 系统勿扰模式开启时不播报（耳机与扬声器路径均拦下，诊断记 `SKIPPED_SYSTEM_DND`）；免打扰时段内一律不播（起止时间相同 = 全天静默）；
 - 忽略没有明确发送人的通知（应用更新提示、系统汇总摘要等）；
@@ -134,6 +134,8 @@ apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
 权限清单应只有：`QUERY_ALL_PACKAGES`、`RECEIVE_BOOT_COMPLETED`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_SPECIAL_USE`、`POST_NOTIFICATIONS` 及 AndroidX 自动生成的 `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`，**不含 `INTERNET` 或任何网络权限**。
 
 ## 状态与文档
+
+版本 1.2.0（`versionCode 11`）为 UI-1 六屏改版（只做 UI 结构与视觉，未新增黑白名单/群聊规则/合并播报）：单色雾白玻璃 + 珍珠白底 + 深青点缀 `#0E6B62`；底部导航改为 首页 / 应用 / 播报 / 我的（权限不占导航，改为「我的」与首页提示条进入的二级页）；六屏为 01 首页（耳机状态大圆、已连接/就绪、播报总开关、无耳机播报开关+外放提示、试听一句黑按钮）、02 应用（应用开关+播报方式，更细控制入口仅文字说明占位不可点）、03 播报（播报内容范围、语速、同一发送人冷却、免打扰时段、音乐时降低音量开关=ducking）、04 我的（权限状态卡、端到端自检、使用说明、诊断日志、关于）、05 权限状态（二级页，手动确认口径不变）、06 诊断日志（二级页，设备信息+脱敏日志、脱敏复制/清空）；底部导航内容区底部内边距增至 184dp 防遮挡；「音乐时降低音量」新增真实持久化开关（默认开，关闭后播报不请求音频焦点、不压低音乐）；现有全部设置与功能保留不丢，首页不显示任何无真实元数据的「最近一次」，不存/不显示通知正文，未新增权限。
 
 版本 1.1.1（`versionCode 10`）在 1.1.0 基础上只加一项诊断设备信息：诊断页与可复制的诊断日志新增「设备信息」——品牌、型号、Android 版本、SDK、构建号（`Build.BRAND/MODEL/VERSION.RELEASE/SDK_INT/DISPLAY` 等公开字段）；MagicOS 版本读 `ro.build.version.magic`（如 `MagicOS_11.0.0`，备用 `ro.build.magicos.version`），读不到仍标「未知」，不编造；不新增权限，不读 IMEI/序列号等敏感标识，诊断仍只记元数据。
 

@@ -32,6 +32,7 @@ import com.zhangbin1027.earphoneannouncer.R
 import com.zhangbin1027.earphoneannouncer.ui.APP_VERSION_NAME
 import com.zhangbin1027.earphoneannouncer.ui.HelpContent
 import com.zhangbin1027.earphoneannouncer.ui.HelpStep
+import com.zhangbin1027.earphoneannouncer.ui.SECONDARY_CONTENT_BOTTOM_PADDING_DP
 import com.zhangbin1027.earphoneannouncer.ui.theme.GlassCard
 import com.zhangbin1027.earphoneannouncer.ui.theme.GlassPalette
 import com.zhangbin1027.earphoneannouncer.ui.theme.GlassPrimaryButton
@@ -48,7 +49,12 @@ internal fun HelpScreen(
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 48.dp),
+        contentPadding = PaddingValues(
+            start = 20.dp,
+            end = 20.dp,
+            top = 12.dp,
+            bottom = SECONDARY_CONTENT_BOTTOM_PADDING_DP.dp,
+        ),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item(key = "help-top-bar") {
