@@ -56,6 +56,10 @@ enum class DiagnosticCode(val label: String, val severity: DiagnosticSeverity) {
     TTS_SPEAK_ACCEPTED("TTS 已接受播报请求", DiagnosticSeverity.OK),
     TTS_SPEAK_FAILED("TTS speak 返回失败", DiagnosticSeverity.WARN),
     AUDIO_FOCUS_DENIED("音频焦点被拒，稍后重试", DiagnosticSeverity.WARN),
+    AUDIO_ROUTE_CONFIRMED("播报前已确认输出路由", DiagnosticSeverity.INFO),
+    SPEAKER_FALLBACK("无耳机经扬声器外放，仅播发送人", DiagnosticSeverity.WARN),
+    SKIPPED_SPEAKER_BLOCKED("路由为扬声器且未允许外放，已拦下", DiagnosticSeverity.WARN),
+    SKIPPED_UNKNOWN_ROUTE("输出路由未知，已拦下", DiagnosticSeverity.WARN),
     TTS_UTTERANCE_STARTED("TTS 开始发声", DiagnosticSeverity.OK),
     TTS_UTTERANCE_DONE("TTS 播报完成", DiagnosticSeverity.OK),
     TTS_UTTERANCE_ERROR("TTS 播报回调出错", DiagnosticSeverity.WARN),
@@ -90,6 +94,7 @@ data class DiagnosticsState(
     val lastAudioFocusResult: Int? = null,
     val lastUtteranceStage: String? = null,
     val lastChimeResult: Boolean? = null,
+    val audioRoute: String? = null,
 )
 
 /**
@@ -174,6 +179,10 @@ class DiagnosticsBuffer(
         current = current.copy(lastChimeResult = started)
     }
 
+    fun setAudioRoute(label: String?) {
+        current = current.copy(audioRoute = label?.sanitizeDetail())
+    }
+
     fun clearEvents() {
         current = current.copy(events = emptyList())
     }
@@ -228,6 +237,8 @@ object AnnouncementDiagnostics {
 
     fun setLastChimeResult(started: Boolean?) = mutate { setLastChimeResult(started) }
 
+    fun setAudioRoute(label: String?) = mutate { setAudioRoute(label) }
+
     fun clearEvents() = mutate { clearEvents() }
 }
 
@@ -237,6 +248,7 @@ fun AnnouncementDecision.SkipReason.toDiagnosticCode(): DiagnosticCode = when (t
     AnnouncementDecision.SkipReason.QUIET_HOURS -> DiagnosticCode.SKIPPED_QUIET_HOURS
     AnnouncementDecision.SkipReason.COOLDOWN -> DiagnosticCode.SKIPPED_COOLDOWN
     AnnouncementDecision.SkipReason.INVALID_NOTIFICATION -> DiagnosticCode.SKIPPED_INVALID
+    AnnouncementDecision.SkipReason.UNKNOWN_ROUTE -> DiagnosticCode.SKIPPED_UNKNOWN_ROUTE
 }
 
 fun SpeechAdmission.toDiagnosticCode(): DiagnosticCode = when (this) {
@@ -276,6 +288,7 @@ fun buildDiagnosticsSummary(
         "TTS: ${if (state.ttsReady) "就绪" else "未就绪"} / 中文可用=${state.ttsLanguageOk} / " +
             "初始化尝试=${state.ttsInitAttempts}",
     )
+    appendLine("当前输出路由: ${state.audioRoute ?: "未知"}")
     appendLine(
         "TTS speak 返回: ${state.lastSpeakResult ?: "-"} / 音频焦点: ${state.lastAudioFocusResult ?: "-"} / " +
             "最近回调: ${state.lastUtteranceStage ?: "-"}",

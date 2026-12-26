@@ -14,6 +14,7 @@ class AnnouncementSettingsPolicyTest {
         assertEquals(1.0f, defaults.speechRate)
         assertEquals(30_000L, defaults.cooldownMs)
         assertFalse(defaults.quietHours.enabled)
+        assertFalse(defaults.allowSpeakerWhenNoEarphone)
         assertEquals(23 * 60, defaults.quietHours.startMinute)
         assertEquals(7 * 60, defaults.quietHours.endMinute)
     }

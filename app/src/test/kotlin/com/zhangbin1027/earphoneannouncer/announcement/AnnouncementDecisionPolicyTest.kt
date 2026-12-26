@@ -1,5 +1,7 @@
 package com.zhangbin1027.earphoneannouncer.announcement
 
+import com.zhangbin1027.earphoneannouncer.audio.AudioRoute
+import com.zhangbin1027.earphoneannouncer.audio.AudioRouteKind
 import com.zhangbin1027.earphoneannouncer.audio.EarphoneConnection
 import com.zhangbin1027.earphoneannouncer.notification.NotificationParser
 import com.zhangbin1027.earphoneannouncer.notification.ParsedNotification
@@ -239,6 +241,157 @@ class AnnouncementDecisionPolicyTest {
         )
     }
 
+    @Test
+    fun truthTableRow1_speakerOff_headsetRoute_speaksOnHeadset() {
+        val route = AudioRoute(AudioRouteKind.HEADSET, EarphoneConnection.BLUETOOTH)
+        assertEquals(
+            AnnouncementDecision.Speak(
+                SpeechRequest("联系人甲", "联系人甲 发来微信消息，你好"),
+                viaSpeaker = false,
+            ),
+            decide(
+                wechat,
+                EarphoneConnection.BLUETOOTH,
+                allowSpeaker = false,
+                audioRoute = route,
+                mode = AppAnnouncementMode.SOURCE_AND_CONTENT,
+            ),
+        )
+    }
+
+    @Test
+    fun truthTableRow2_speakerOff_speakerRoute_noEarphone_blocksWithReason() {
+        val route = AudioRoute(AudioRouteKind.SPEAKER, EarphoneConnection.NONE)
+        assertEquals(
+            AnnouncementDecision.Skip(AnnouncementDecision.SkipReason.NO_EARPHONE),
+            decide(wechat, EarphoneConnection.NONE, allowSpeaker = false, audioRoute = route),
+        )
+    }
+
+    @Test
+    fun truthTableRow3_speakerOff_headsetConnectedButWrongSpeakerRoute_blocksWithReason() {
+        val route = AudioRoute(AudioRouteKind.SPEAKER, EarphoneConnection.NONE)
+        assertEquals(
+            AnnouncementDecision.Skip(AnnouncementDecision.SkipReason.NO_EARPHONE),
+            decide(wechat, EarphoneConnection.BLUETOOTH, allowSpeaker = false, audioRoute = route),
+        )
+    }
+
+    @Test
+    fun truthTableRow4_speakerOn_headsetRoute_prefersHeadsetAndKeepsMode() {
+        val route = AudioRoute(AudioRouteKind.HEADSET, EarphoneConnection.WIRED)
+        assertEquals(
+            AnnouncementDecision.Speak(
+                SpeechRequest("联系人甲", "联系人甲 发来微信消息，你好"),
+                viaSpeaker = false,
+            ),
+            decide(
+                wechat,
+                EarphoneConnection.WIRED,
+                allowSpeaker = true,
+                audioRoute = route,
+                mode = AppAnnouncementMode.SOURCE_AND_CONTENT,
+            ),
+        )
+    }
+
+    @Test
+    fun truthTableRow5_speakerOn_speakerRoute_noEarphone_speaksSenderOnly() {
+        val route = AudioRoute(AudioRouteKind.SPEAKER, EarphoneConnection.NONE)
+        assertEquals(
+            AnnouncementDecision.Speak(
+                SpeechRequest("联系人甲", "联系人甲 发来微信消息"),
+                viaSpeaker = true,
+            ),
+            decide(
+                wechat,
+                EarphoneConnection.NONE,
+                allowSpeaker = true,
+                audioRoute = route,
+                mode = AppAnnouncementMode.SOURCE_AND_CONTENT,
+            ),
+        )
+    }
+
+    @Test
+    fun truthTableRow6_speakerOn_headsetConnectedButWrongSpeakerRoute_speaksSenderOnly() {
+        val route = AudioRoute(AudioRouteKind.SPEAKER, EarphoneConnection.NONE)
+        assertEquals(
+            AnnouncementDecision.Speak(
+                SpeechRequest("联系人甲", "联系人甲 发来微信消息"),
+                viaSpeaker = true,
+            ),
+            decide(
+                wechat,
+                EarphoneConnection.BLUETOOTH,
+                allowSpeaker = true,
+                audioRoute = route,
+                mode = AppAnnouncementMode.SOURCE_AND_CONTENT,
+            ),
+        )
+    }
+
+    @Test
+    fun truthTableRow7_speakerOn_unknownRoute_blocksInsteadOfGuessing() {
+        val route = AudioRoute(AudioRouteKind.UNKNOWN, EarphoneConnection.NONE)
+        assertEquals(
+            AnnouncementDecision.Skip(AnnouncementDecision.SkipReason.UNKNOWN_ROUTE),
+            decide(wechat, EarphoneConnection.NONE, allowSpeaker = true, audioRoute = route),
+        )
+    }
+
+    @Test
+    fun speakerOn_stillHonorsQuietHoursDisabledAndCooldown() {
+        val route = AudioRoute(AudioRouteKind.SPEAKER, EarphoneConnection.NONE)
+        assertEquals(
+            AnnouncementDecision.Skip(AnnouncementDecision.SkipReason.QUIET_HOURS),
+            decide(
+                wechat,
+                EarphoneConnection.NONE,
+                enabled = true,
+                nowMinute = 23 * 60 + 30,
+                allowSpeaker = true,
+                audioRoute = route,
+            ),
+        )
+        assertEquals(
+            AnnouncementDecision.Skip(AnnouncementDecision.SkipReason.DISABLED),
+            decide(
+                wechat,
+                EarphoneConnection.NONE,
+                enabled = false,
+                allowSpeaker = true,
+                audioRoute = route,
+            ),
+        )
+        assertEquals(
+            AnnouncementDecision.Skip(AnnouncementDecision.SkipReason.COOLDOWN),
+            decide(
+                wechat,
+                EarphoneConnection.NONE,
+                nowMs = 30_000L,
+                lastSpokenAtMs = 1_000L,
+                allowSpeaker = true,
+                audioRoute = route,
+            ),
+        )
+    }
+
+    @Test
+    fun speakerOn_soundOnlyModeUsesChimeWithoutUtterance() {
+        val route = AudioRoute(AudioRouteKind.SPEAKER, EarphoneConnection.NONE)
+        assertEquals(
+            AnnouncementDecision.Chime("联系人甲", viaSpeaker = true),
+            decide(
+                wechat,
+                EarphoneConnection.NONE,
+                allowSpeaker = true,
+                audioRoute = route,
+                mode = AppAnnouncementMode.SOUND_ONLY,
+            ),
+        )
+    }
+
     private fun decide(
         notification: ParsedNotification,
         connection: EarphoneConnection,
@@ -247,6 +400,8 @@ class AnnouncementDecisionPolicyTest {
         nowMs: Long = 31_000L,
         lastSpokenAtMs: Long? = null,
         mode: AppAnnouncementMode = AppAnnouncementMode.SOURCE_ONLY,
+        allowSpeaker: Boolean = false,
+        audioRoute: AudioRoute? = null,
     ): AnnouncementDecision {
         return AnnouncementDecisionPolicy.decide(
             notification = notification,
@@ -257,6 +412,8 @@ class AnnouncementDecisionPolicyTest {
             nowMs = nowMs,
             lastSpokenAtMs = lastSpokenAtMs,
             mode = mode,
+            allowSpeakerWhenNoEarphone = allowSpeaker,
+            audioRoute = audioRoute,
         )
     }
 }

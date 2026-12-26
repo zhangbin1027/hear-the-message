@@ -26,6 +26,8 @@ class HelpContentTest {
         assertTrue(joined.contains("总开关"))
         assertTrue(joined.contains("仅提示音"))
         assertTrue(joined.contains("群聊"))
+        assertTrue(joined.contains("扬声器"))
+        assertTrue(joined.contains("旁人可能听见"))
     }
 
     @Test

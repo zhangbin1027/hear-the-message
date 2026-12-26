@@ -44,6 +44,8 @@ class AnnouncementSettingsRepository(context: Context) {
                                 ?: AnnouncementSettingsPolicy.DEFAULT_QUIET_END_MINUTE,
                         ),
                     ),
+                    allowSpeakerWhenNoEarphone = preferences[Keys.ALLOW_SPEAKER_NO_EARPHONE]
+                        ?: AnnouncementSettingsPolicy.DEFAULT_ALLOW_SPEAKER,
                 ),
             )
         }
@@ -84,6 +86,12 @@ class AnnouncementSettingsRepository(context: Context) {
         }
     }
 
+    suspend fun setAllowSpeakerWhenNoEarphone(value: Boolean) {
+        appContext.announcementSettingsDataStore.edit { preferences ->
+            preferences[Keys.ALLOW_SPEAKER_NO_EARPHONE] = value
+        }
+    }
+
     private object Keys {
         val ENABLED = booleanPreferencesKey("enabled")
         val SPEECH_RATE = floatPreferencesKey("speech_rate")
@@ -91,5 +99,6 @@ class AnnouncementSettingsRepository(context: Context) {
         val QUIET_ENABLED = booleanPreferencesKey("quiet_enabled")
         val QUIET_START = intPreferencesKey("quiet_start_minute")
         val QUIET_END = intPreferencesKey("quiet_end_minute")
+        val ALLOW_SPEAKER_NO_EARPHONE = booleanPreferencesKey("allow_speaker_no_earphone")
     }
 }
