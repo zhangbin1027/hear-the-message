@@ -56,7 +56,10 @@ enum class DiagnosticCode(val label: String, val severity: DiagnosticSeverity) {
     TTS_NOT_READY("TTS 尚未就绪，等待重试", DiagnosticSeverity.WARN),
     TTS_SPEAK_ACCEPTED("TTS 已接受播报请求", DiagnosticSeverity.OK),
     TTS_SPEAK_FAILED("TTS speak 返回失败", DiagnosticSeverity.WARN),
-    AUDIO_FOCUS_DENIED("音频焦点被拒，稍后重试", DiagnosticSeverity.WARN),
+    AUDIO_FOCUS_DENIED("音频焦点被拒，照常播报", DiagnosticSeverity.WARN),
+    AUDIO_FOCUS_GRANTED("音频焦点已获取（音乐压低）", DiagnosticSeverity.OK),
+    AUDIO_FOCUS_RELEASED("音频焦点已释放（音乐恢复）", DiagnosticSeverity.OK),
+    AUDIO_FOCUS_TIMEOUT("播报超时，已释放音频焦点", DiagnosticSeverity.WARN),
     AUDIO_ROUTE_CONFIRMED("播报前已确认输出路由", DiagnosticSeverity.INFO),
     SPEAKER_FALLBACK("无耳机经扬声器外放，仅播发送人", DiagnosticSeverity.WARN),
     SKIPPED_SPEAKER_BLOCKED("路由为扬声器且未允许外放，已拦下", DiagnosticSeverity.WARN),
@@ -96,6 +99,7 @@ data class DiagnosticsState(
     val lastUtteranceStage: String? = null,
     val lastChimeResult: Boolean? = null,
     val audioRoute: String? = null,
+    val audioFocusHeld: Boolean = false,
 )
 
 /**
@@ -184,6 +188,10 @@ class DiagnosticsBuffer(
         current = current.copy(audioRoute = label?.sanitizeDetail())
     }
 
+    fun setAudioFocusHeld(held: Boolean) {
+        current = current.copy(audioFocusHeld = held)
+    }
+
     fun clearEvents() {
         current = current.copy(events = emptyList())
     }
@@ -240,6 +248,8 @@ object AnnouncementDiagnostics {
 
     fun setAudioRoute(label: String?) = mutate { setAudioRoute(label) }
 
+    fun setAudioFocusHeld(held: Boolean) = mutate { setAudioFocusHeld(held) }
+
     fun clearEvents() = mutate { clearEvents() }
 }
 
@@ -293,7 +303,7 @@ fun buildDiagnosticsSummary(
     appendLine("当前输出路由: ${state.audioRoute ?: "未知"}")
     appendLine(
         "TTS speak 返回: ${state.lastSpeakResult ?: "-"} / 音频焦点: ${state.lastAudioFocusResult ?: "-"} / " +
-            "最近回调: ${state.lastUtteranceStage ?: "-"}",
+            "焦点持有: ${if (state.audioFocusHeld) "是" else "否"} / 最近回调: ${state.lastUtteranceStage ?: "-"}",
     )
     if (state.events.isEmpty()) {
         append("最近事件: 无")

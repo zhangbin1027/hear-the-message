@@ -73,9 +73,11 @@ class DiagnosticsBufferTest {
         buffer.setLastUtteranceStage("error:3")
         buffer.setLastChimeResult(false)
         buffer.setAudioRoute("扬声器（未连接耳机）")
+        buffer.setAudioFocusHeld(true)
 
         val state = buffer.state
         assertEquals("扬声器（未连接耳机）", state.audioRoute)
+        assertTrue(state.audioFocusHeld)
         assertFalse(state.ttsReady)
         assertFalse(state.ttsLanguageOk)
         assertEquals(3, state.ttsInitAttempts)
