@@ -25,6 +25,7 @@ class AnnouncementCoordinator(
     private val nowMs: () -> Long = { SystemClock.elapsedRealtime() },
     private val nowMinute: () -> Int = { LocalTime.now().toSecondOfDay() / 60 },
     private val audioRoute: StateFlow<AudioRoute>? = null,
+    private val systemDndActive: () -> Boolean = { false },
 ) : Closeable {
     private var enabled = false
     private var allowSpeakerWhenNoEarphone = false
@@ -80,6 +81,7 @@ class AnnouncementCoordinator(
         val route = audioRoute?.value
         val currentRoute = route?.displayName
         if (currentRoute != null) AnnouncementDiagnostics.setAudioRoute(currentRoute)
+        val dndActive = systemDndActive()
         val decision = AnnouncementDecisionPolicy.decide(
             notification = notification,
             earphoneConnection = earphoneState.value,
@@ -92,6 +94,7 @@ class AnnouncementCoordinator(
             mode = mode,
             allowSpeakerWhenNoEarphone = allowSpeakerWhenNoEarphone,
             audioRoute = route,
+            systemDndActive = dndActive,
         )
         val contentLength = notification.content?.trim()?.takeIf { it.isNotBlank() }?.length ?: 0
         val decisionDetail = buildString {
@@ -104,6 +107,7 @@ class AnnouncementCoordinator(
             append(" route=").append(route?.kind?.name ?: "inferred")
             append(" connection=").append(earphoneState.value.name)
             append(" allowSpeaker=").append(allowSpeakerWhenNoEarphone)
+            append(" systemDnd=").append(dndActive)
             when (decision) {
                 is AnnouncementDecision.Speak -> append(" decision=SPEAK viaSpeaker=").append(decision.viaSpeaker)
                 is AnnouncementDecision.Chime -> append(" decision=CHIME viaSpeaker=").append(decision.viaSpeaker)
@@ -169,7 +173,8 @@ class AnnouncementCoordinator(
                     "${notification.packageName} reason=${decision.reason.name} " +
                         "route=${route?.kind?.name ?: "inferred"} " +
                         "connection=${earphoneState.value.name} " +
-                        "allowSpeaker=$allowSpeakerWhenNoEarphone",
+                        "allowSpeaker=$allowSpeakerWhenNoEarphone " +
+                        "systemDnd=$dndActive",
                 )
             }
         }

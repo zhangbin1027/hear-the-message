@@ -273,7 +273,7 @@ class AnnouncementDecisionPolicyTest {
                 mode = AppAnnouncementMode.SOURCE_AND_CONTENT,
             ),
         )
-        // 5) 开 + 扬声器 + 免打扰 → 不播
+        // 5) 开 + 扬声器 + 免打扰（应用时段或系统勿扰）→ 不播
         assertEquals(
             AnnouncementDecision.Skip(AnnouncementDecision.SkipReason.QUIET_HOURS),
             decide(
@@ -282,6 +282,16 @@ class AnnouncementDecisionPolicyTest {
                 nowMinute = 23 * 60 + 30,
                 allowSpeaker = true,
                 audioRoute = speakerRoute,
+            ),
+        )
+        assertEquals(
+            AnnouncementDecision.Skip(AnnouncementDecision.SkipReason.SYSTEM_DND),
+            decide(
+                wechat,
+                EarphoneConnection.NONE,
+                allowSpeaker = true,
+                audioRoute = speakerRoute,
+                systemDnd = true,
             ),
         )
         // 6) 开 + 总开关关 → 不播
@@ -462,6 +472,28 @@ class AnnouncementDecisionPolicyTest {
         )
     }
 
+    @Test
+    fun systemDnd_blocksHeadsetAndChimeModes() {
+        assertEquals(
+            AnnouncementDecision.Skip(AnnouncementDecision.SkipReason.SYSTEM_DND),
+            decide(
+                wechat,
+                EarphoneConnection.BLUETOOTH,
+                audioRoute = AudioRoute(AudioRouteKind.HEADSET, EarphoneConnection.BLUETOOTH),
+                systemDnd = true,
+            ),
+        )
+        assertEquals(
+            AnnouncementDecision.Skip(AnnouncementDecision.SkipReason.SYSTEM_DND),
+            decide(
+                wechat,
+                EarphoneConnection.BLUETOOTH,
+                mode = AppAnnouncementMode.SOUND_ONLY,
+                systemDnd = true,
+            ),
+        )
+    }
+
     private fun decide(
         notification: ParsedNotification,
         connection: EarphoneConnection,
@@ -472,6 +504,7 @@ class AnnouncementDecisionPolicyTest {
         mode: AppAnnouncementMode = AppAnnouncementMode.SOURCE_ONLY,
         allowSpeaker: Boolean = false,
         audioRoute: AudioRoute? = null,
+        systemDnd: Boolean = false,
     ): AnnouncementDecision {
         return AnnouncementDecisionPolicy.decide(
             notification = notification,
@@ -484,6 +517,7 @@ class AnnouncementDecisionPolicyTest {
             mode = mode,
             allowSpeakerWhenNoEarphone = allowSpeaker,
             audioRoute = audioRoute,
+            systemDndActive = systemDnd,
         )
     }
 }
