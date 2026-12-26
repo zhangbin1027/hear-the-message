@@ -135,7 +135,7 @@ apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
 
 ## 状态与文档
 
-版本 1.1.1（`versionCode 10`）在 1.1.0 基础上只加一项诊断设备信息：诊断页与可复制的诊断日志新增「设备信息」——品牌、型号、Android 版本、SDK、构建号（`Build.BRAND/MODEL/VERSION.RELEASE/SDK_INT/DISPLAY` 等公开字段）；MagicOS 版本读不到就标「未知」，不编造；不新增权限，不读 IMEI/序列号等敏感标识，诊断仍只记元数据。
+版本 1.1.1（`versionCode 10`）在 1.1.0 基础上只加一项诊断设备信息：诊断页与可复制的诊断日志新增「设备信息」——品牌、型号、Android 版本、SDK、构建号（`Build.BRAND/MODEL/VERSION.RELEASE/SDK_INT/DISPLAY` 等公开字段）；MagicOS 版本读 `ro.build.version.magic`（如 `MagicOS_11.0.0`，备用 `ro.build.magicos.version`），读不到仍标「未知」，不编造；不新增权限，不读 IMEI/序列号等敏感标识，诊断仍只记元数据。
 
 版本 1.1.0（`versionCode 9`）在 1.0.7 基础上交付本批 PR-4：① 权限手动确认——「自启动」「后台活动」拆为两项不可自动检测项，提供「我已开启」，确认后显示「用户已确认 · yyyy-MM-dd HH:mm」，可重新确认/撤销，DataStore 持久化，未确认显示「需手动确认」且不打自动勾；前 3 项仍自动检测；② 自检降频——健康状态（监听连接且 TTS 就绪）心跳降至 60 秒，异常（监听断开或 TTS 未就绪）与刚恢复后 120 秒恢复期保持 10 秒加密心跳，监听断开仍立即重绑不掩盖，gap 判定阈值随间隔调整（`interval * 3/2 + 5s`），诊断页显示当前自检间隔且间隔变化记 `SELF_CHECK_SCHEDULED`；③ 总开关关闭释放保活——停前台服务（取消自检定时）、释放音频焦点、停 TTS 队列，再开恢复保活与监听重绑且不清用户设置；另更新 AGENTS.md 角色表。未新增任何权限。
 
