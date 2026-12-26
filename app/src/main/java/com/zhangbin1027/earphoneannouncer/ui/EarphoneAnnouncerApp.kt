@@ -40,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zhangbin1027.earphoneannouncer.R
+import com.zhangbin1027.earphoneannouncer.audio.AudioRoute
 import com.zhangbin1027.earphoneannouncer.audio.EarphoneConnection
 import com.zhangbin1027.earphoneannouncer.settings.AnnouncementSettingsRepository
 import com.zhangbin1027.earphoneannouncer.settings.AppAnnouncementSettingsRepository
@@ -66,6 +67,7 @@ fun EarphoneAnnouncerApp(
     settingsRepository: AnnouncementSettingsRepository,
     appSettingsRepository: AppAnnouncementSettingsRepository,
     earphoneState: StateFlow<EarphoneConnection>,
+    earphoneRoute: StateFlow<AudioRoute>,
     refreshToken: Int,
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(0) }
@@ -75,6 +77,7 @@ fun EarphoneAnnouncerApp(
     val settings by settingsRepository.settings.collectAsState(initial = null)
     val appSettings by appSettingsRepository.settings.collectAsState(initial = null)
     val connection by earphoneState.collectAsState()
+    val audioRoute by earphoneRoute.collectAsState()
 
     var permissionRefresh by remember { mutableStateOf(0) }
     val permissionSnapshot = remember(refreshToken, permissionRefresh) {
@@ -135,6 +138,7 @@ fun EarphoneAnnouncerApp(
                         settings = settings,
                         appSettings = appSettings,
                         connection = connection,
+                        audioRoute = audioRoute,
                         permissionSnapshot = permissionSnapshot,
                         onOpenApps = { selectedTab = AppTab.APPS.ordinal },
                         onOpenPermissions = { selectedTab = AppTab.PERMISSIONS.ordinal },
