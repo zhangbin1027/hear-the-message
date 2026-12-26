@@ -46,11 +46,39 @@ class DeviceInfoTest {
 
     @Test
     fun magicOsStaysUnknownWhenPropertyIsMissing() {
-        // MagicOS build property is absent on most ROMs; it must degrade to 未知, never guess.
+        // MagicOS build properties are absent on most ROMs; it must degrade to 未知, never guess.
         val info = DeviceInfo(brand = "HONOR", model = "WKL-AN20", androidRelease = "14", sdkInt = 34, buildDisplay = "abc", magicOsVersion = null)
         assertEquals("未知", DeviceInfoPolicy.text(info.magicOsVersion))
         val labels = info.fields().map { it.first }
         assertEquals(listOf("品牌", "型号", "Android 版本", "SDK", "构建号", "MagicOS 版本"), labels)
+    }
+
+    @Test
+    fun magicOsPrefersVersionMagicKey() {
+        // HONOR ships MagicOS as ro.build.version.magic (e.g. MagicOS_11.0.0); it wins when present.
+        val picked = DeviceInfoPolicy.firstNonBlank(
+            "MagicOS_11.0.0",
+            "8.0.0",
+        )
+        assertEquals("MagicOS_11.0.0", picked)
+        assertEquals("MagicOS_11.0.0", DeviceInfoPolicy.text(picked))
+    }
+
+    @Test
+    fun magicOsFallsBackToSecondaryKeyWhenPrimaryBlank() {
+        val picked = DeviceInfoPolicy.firstNonBlank(
+            null,
+            " ",
+            "8.0.0",
+        )
+        assertEquals("8.0.0", picked)
+    }
+
+    @Test
+    fun magicOsAllKeysBlankDegradesToUnknown() {
+        val picked = DeviceInfoPolicy.firstNonBlank(null, "", "   ")
+        assertEquals(null, picked)
+        assertEquals("未知", DeviceInfoPolicy.text(picked))
     }
 
     @Test

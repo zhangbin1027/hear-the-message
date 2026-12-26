@@ -52,9 +52,17 @@ object DeviceInfoPolicy {
     fun model(raw: String?): String = text(raw)
 
     fun sdk(sdkInt: Int?): String = if (sdkInt != null && sdkInt > 0) sdkInt.toString() else UNKNOWN
+
+    /**
+     * MagicOS version keys, tried in order: HONOR ships it as `ro.build.version.magic`
+     * (e.g. "MagicOS_11.0.0"); `ro.build.magicos.version` is kept as a secondary key.
+     * All blank/absent -> null -> 未知. Never guessed.
+     */
+    fun firstNonBlank(vararg rawValues: String?): String? =
+        rawValues.firstOrNull { value -> !value.isNullOrBlank() }
 }
 
-/** Reads only public Build fields plus an optional MagicOS build property; failures -> null (未知). */
+/** Reads only public Build fields plus optional MagicOS build properties; failures -> null (未知). */
 object DeviceInfoReader {
     fun read(): DeviceInfo = DeviceInfo(
         brand = Build.BRAND,
@@ -65,9 +73,14 @@ object DeviceInfoReader {
         magicOsVersion = readMagicOsVersion(),
     )
 
-    private fun readMagicOsVersion(): String? = runCatching {
+    private fun systemProperty(key: String): String? = runCatching {
         val clazz = Class.forName("android.os.SystemProperties")
         val method = clazz.getMethod("get", String::class.java)
-        (method.invoke(null, "ro.build.magicos.version") as? String)
+        (method.invoke(null, key) as? String)
     }.getOrNull()
+
+    private fun readMagicOsVersion(): String? = DeviceInfoPolicy.firstNonBlank(
+        systemProperty("ro.build.version.magic"),
+        systemProperty("ro.build.magicos.version"),
+    )
 }
