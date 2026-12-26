@@ -64,4 +64,19 @@ class AudioFocusPolicyTest {
         assertEquals(1, state.releaseCount)
         assertTrue(state.held)
     }
+
+    @Test
+    fun duckingDisabled_neverRequestsFocusSoMusicIsNotLowered() {
+        val initial = AudioFocusSessionState()
+        assertFalse(
+            "ducking off must not touch audio focus",
+            AudioFocusPolicy.shouldRequest(initial, duckEnabled = false),
+        )
+        val held = AudioFocusPolicy.onRequest(initial, granted = true)
+        assertFalse(
+            "ducking off never requests even mid-session",
+            AudioFocusPolicy.shouldRequest(held, duckEnabled = false),
+        )
+        assertTrue(AudioFocusPolicy.shouldRequest(initial, duckEnabled = true))
+    }
 }

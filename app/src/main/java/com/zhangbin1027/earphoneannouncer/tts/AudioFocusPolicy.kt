@@ -14,7 +14,12 @@ data class AudioFocusSessionState(
 )
 
 object AudioFocusPolicy {
-    fun shouldRequest(state: AudioFocusSessionState): Boolean = !state.held
+    /**
+     * Requests focus only when the user kept "duck music while speaking" on and no focus is
+     * held for the current session. With ducking off the engine speaks without touching music.
+     */
+    fun shouldRequest(state: AudioFocusSessionState, duckEnabled: Boolean = true): Boolean =
+        duckEnabled && !state.held
 
     fun onRequest(state: AudioFocusSessionState, granted: Boolean): AudioFocusSessionState =
         state.copy(

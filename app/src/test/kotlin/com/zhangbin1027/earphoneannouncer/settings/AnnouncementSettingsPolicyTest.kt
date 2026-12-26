@@ -15,8 +15,21 @@ class AnnouncementSettingsPolicyTest {
         assertEquals(30_000L, defaults.cooldownMs)
         assertFalse(defaults.quietHours.enabled)
         assertFalse(defaults.allowSpeakerWhenNoEarphone)
+        assertTrue("ducking is on by default to preserve 1.1.x behaviour", defaults.duckMusicWhileSpeaking)
         assertEquals(23 * 60, defaults.quietHours.startMinute)
         assertEquals(7 * 60, defaults.quietHours.endMinute)
+    }
+
+    @Test
+    fun sanitize_keepsDuckingToggleAsPersisted() {
+        val off = AnnouncementSettingsPolicy.sanitize(
+            AnnouncementSettings(duckMusicWhileSpeaking = false),
+        )
+        assertFalse(off.duckMusicWhileSpeaking)
+        val on = AnnouncementSettingsPolicy.sanitize(
+            AnnouncementSettings(duckMusicWhileSpeaking = true),
+        )
+        assertTrue(on.duckMusicWhileSpeaking)
     }
 
     @Test

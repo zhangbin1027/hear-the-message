@@ -63,6 +63,7 @@ class AnnouncementCoordinator(
         setCooldownMs(sanitized.cooldownMs)
         allowSpeakerWhenNoEarphone = sanitized.allowSpeakerWhenNoEarphone
         ttsEngine.setAllowSpeaker(allowSpeakerWhenNoEarphone)
+        ttsEngine.setDuckMusic(sanitized.duckMusicWhileSpeaking)
     }
 
     /** Makes the persisted three-way mode effective in the decision layer. */
