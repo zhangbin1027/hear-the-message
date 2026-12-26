@@ -2,7 +2,7 @@
 
 安卓小工具：手机连接蓝牙耳机或有线耳机时，收到勾选 App 的通知自动语音播报来源（如微信是谁发的消息），不用掏手机看。
 
-当前版本：**1.0.7**（`versionCode 8`）· 包名 `com.zhangbin1027.earphoneannouncer` · Kotlin + Compose · minSdk 29（Android 10+）
+当前版本：**1.1.0**（`versionCode 9`）· 包名 `com.zhangbin1027.earphoneannouncer` · Kotlin + Compose · minSdk 29（Android 10+）
 
 ## 功能
 
@@ -20,12 +20,12 @@
 
 ## 安装到手机
 
-Release 包由本地密钥签名，APK 文件名为 `earphone-announcer-1.0.7-release.apk`（构建产物在 `app/build/outputs/apk/release/app-release.apk`）。
+Release 包由本地密钥签名，APK 文件名为 `earphone-announcer-1.1.0-release.apk`（构建产物在 `app/build/outputs/apk/release/app-release.apk`）。
 
 ### 方式 A：adb 一条命令
 
 ```bash
-adb install -r earphone-announcer-1.0.7-release.apk
+adb install -r earphone-announcer-1.1.0-release.apk
 ```
 
 （手机需开启「开发者选项 → USB 调试」，首次连接在手机上允许调试授权。`-r` 表示覆盖安装，保留设置。）
@@ -50,9 +50,9 @@ adb install -r earphone-announcer-1.0.7-release.apk
 | 通知使用权 | 设置 → 应用 → 特殊访问权限 → 通知使用权 → 找到「听见消息」打开 |
 | 通知显示 | 设置 → 通知和状态栏 → 应用通知 → 听见消息 → 允许通知 |
 | 电池优化白名单 | 设置 → 应用 → 特殊访问权限 → 电池优化 → 所有应用 → 听见消息 → 不限制（部分版本在 设置 → 电池 → 应用耗电管理） |
-| 自启动与后台活动 | 设置 → 应用 → 应用启动管理 → 听见消息 → 关闭「自动管理」→ 允许自启动 / 关联启动 / 后台活动（部分版本在 手机管家 → 应用启动管理） |
+| 自启动 / 后台活动（两项手动确认） | 设置 → 应用 → 应用启动管理 → 听见消息 → 关闭「自动管理」→ 允许自启动 / 关联启动 / 后台活动（部分版本在 手机管家 → 应用启动管理）；两项分别在权限页点「我已开启」手动确认 |
 
-MagicOS 不提供自启动状态查询，最后一项需手动确认。
+MagicOS 不提供自启动与后台活动状态查询，这两项绝不冒充自动检测：未确认显示「需手动确认」且不打勾；点「我已开启」后显示「用户已确认 · yyyy-MM-dd HH:mm」（到分钟），可「重新确认」或「撤销确认」，确认记录保存在本机 DataStore，重启 App 保留。
 
 ### 2. 勾选应用与模式
 
@@ -67,7 +67,7 @@ MagicOS 不提供自启动状态查询，最后一项需手动确认。
 ## 播报规则
 
 - 播报前确认真实输出路由；路由为扬声器且「不连接耳机也能播报」关闭时拦下不播，诊断日志记录拦截原因；
-- 默认只在耳机里出声；首页总开关关闭后所有应用静默；
+- 默认只在耳机里出声；首页总开关关闭后所有应用静默，并停止前台保活服务（取消自检定时）、释放音频焦点、停 TTS 队列；重新打开总开关即恢复监听与保活，不清除用户设置（无需重启 App）；
 - 冷却键=应用+会话（群名）+发送人：默认 30 秒内同一应用同一会话同一发送人只播一次（可在设置页调 0–300 秒），不同群同名发送人互不影响；
 - 去重：同一通知重复投递、摘要/子通知、更新通知不会重复播报；
 - 系统勿扰模式开启时不播报（耳机与扬声器路径均拦下，诊断记 `SKIPPED_SYSTEM_DND`）；免打扰时段内一律不播（起止时间相同 = 全天静默）；
@@ -134,6 +134,8 @@ apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
 权限清单应只有：`QUERY_ALL_PACKAGES`、`RECEIVE_BOOT_COMPLETED`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_SPECIAL_USE`、`POST_NOTIFICATIONS` 及 AndroidX 自动生成的 `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`，**不含 `INTERNET` 或任何网络权限**。
 
 ## 状态与文档
+
+版本 1.1.0（`versionCode 9`）在 1.0.7 基础上新增：① 权限手动确认——「自启动」「后台活动」拆为两项不可自动检测项，提供「我已开启」，确认后显示「用户已确认 · yyyy-MM-dd HH:mm」，可重新确认/撤销，DataStore 持久化，未确认显示「需手动确认」且不打自动勾；前 3 项仍自动检测；② 自检降频——健康状态（监听连接且 TTS 就绪）心跳降至 60 秒，异常（监听断开或 TTS 未就绪）与刚恢复后 120 秒恢复期保持 10 秒加密心跳，监听断开仍立即重绑不掩盖，gap 判定阈值随间隔调整（`interval * 3/2 + 5s`），诊断页显示当前自检间隔且间隔变化记 `SELF_CHECK_SCHEDULED`；③ 总开关关闭释放保活——停前台服务（取消自检定时）、释放音频焦点、停 TTS 队列，再开恢复保活与监听重绑且不清用户设置。未新增任何权限。
 
 版本 1.0.7（`versionCode 8`）在 1.0.6 基础上新增两项：① 冷启动/重连缓冲——监听服务在设置首帧与 TTS 就绪前到达的通知先入 FIFO 缓冲（上限 16 条、60 秒过期，过期不补播并记 `STARTUP_BUFFER_EXPIRED`，满时丢弃最旧并记 `STARTUP_BUFFER_DROPPED`），就绪后按序处理且原子清空不重复；② 去重与冷却键细化——去重键=包名+通知 key+发送人/标题哈希+postTime 窗口，摘要/子通知/更新通知不重复；冷却键=应用+会话（群名）+发送人，不同群同名发送人互不影响。未新增任何权限，通知正文不落盘、诊断只记元数据。
 

@@ -9,7 +9,7 @@ object HelpContent {
     val startSteps: List<HelpStep> = listOf(
         HelpStep(
             title = "开启权限",
-            detail = "到「权限」页按引导逐项开启：通知使用权、通知显示、电池优化白名单、自启动与后台活动（自启动需手动确认）。",
+            detail = "到「权限」页按引导逐项开启：通知使用权、通知显示、电池优化白名单（自动检测）；自启动、后台活动需在系统设置后手动点「我已开启」（确认后显示确认时间，可撤销）。",
         ),
         HelpStep(
             title = "勾选应用与模式",

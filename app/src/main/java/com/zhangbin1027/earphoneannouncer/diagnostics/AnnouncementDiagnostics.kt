@@ -33,6 +33,11 @@ enum class DiagnosticCode(val label: String, val severity: DiagnosticSeverity) {
     STARTUP_BUFFER_EXPIRED("缓冲通知超时已丢弃，不补播", DiagnosticSeverity.WARN),
     STARTUP_BUFFER_DROPPED("缓冲已满，最旧通知被丢弃", DiagnosticSeverity.WARN),
     DUPLICATE_SUPPRESSED("重复通知已去重", DiagnosticSeverity.INFO),
+    MANUAL_PERMISSION_CONFIRMED("用户手动确认已开启权限", DiagnosticSeverity.INFO),
+    MANUAL_PERMISSION_REVOKED("用户撤销手动确认", DiagnosticSeverity.INFO),
+    SELF_CHECK_SCHEDULED("自检心跳间隔已调整", DiagnosticSeverity.INFO),
+    MASTER_OFF_KEEPALIVE_STOPPED("总开关关闭，已停止保活并释放音频", DiagnosticSeverity.INFO),
+    MASTER_ON_KEEPALIVE_RESTORED("总开关开启，已恢复保活", DiagnosticSeverity.INFO),
     NOTIFICATION_PARSED("收到已勾选应用的通知", DiagnosticSeverity.INFO),
     NOTIFICATION_META("通知元数据（包名/类别/标志/摘要分组/extras 键名类型长度/ticker 长度）", DiagnosticSeverity.INFO),
     PARSE_ATTEMPTS("发送人解析尝试（来源+命中/未命中原因）", DiagnosticSeverity.INFO),
@@ -105,6 +110,7 @@ data class DiagnosticsState(
     val lastChimeResult: Boolean? = null,
     val audioRoute: String? = null,
     val audioFocusHeld: Boolean = false,
+    val selfCheckIntervalMs: Long? = null,
 )
 
 /**
@@ -197,6 +203,10 @@ class DiagnosticsBuffer(
         current = current.copy(audioFocusHeld = held)
     }
 
+    fun setSelfCheckIntervalMs(intervalMs: Long?) {
+        current = current.copy(selfCheckIntervalMs = intervalMs)
+    }
+
     fun clearEvents() {
         current = current.copy(events = emptyList())
     }
@@ -255,6 +265,8 @@ object AnnouncementDiagnostics {
 
     fun setAudioFocusHeld(held: Boolean) = mutate { setAudioFocusHeld(held) }
 
+    fun setSelfCheckIntervalMs(intervalMs: Long?) = mutate { setSelfCheckIntervalMs(intervalMs) }
+
     fun clearEvents() = mutate { clearEvents() }
 }
 
@@ -306,6 +318,7 @@ fun buildDiagnosticsSummary(
             "初始化尝试=${state.ttsInitAttempts}",
     )
     appendLine("当前输出路由: ${state.audioRoute ?: "未知"}")
+    state.selfCheckIntervalMs?.let { appendLine("自检心跳间隔: ${it / 1_000} 秒") }
     appendLine(
         "TTS speak 返回: ${state.lastSpeakResult ?: "-"} / 音频焦点: ${state.lastAudioFocusResult ?: "-"} / " +
             "焦点持有: ${if (state.audioFocusHeld) "是" else "否"} / 最近回调: ${state.lastUtteranceStage ?: "-"}",

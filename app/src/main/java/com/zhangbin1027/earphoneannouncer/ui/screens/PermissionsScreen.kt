@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import com.zhangbin1027.earphoneannouncer.R
 import com.zhangbin1027.earphoneannouncer.ui.PermissionAction
 import com.zhangbin1027.earphoneannouncer.ui.PermissionGuideItem
+import com.zhangbin1027.earphoneannouncer.ui.PermissionKind
 import com.zhangbin1027.earphoneannouncer.ui.PermissionSnapshot
 import com.zhangbin1027.earphoneannouncer.ui.actionFor
 import com.zhangbin1027.earphoneannouncer.ui.backgroundFreezeCheck
@@ -52,6 +53,8 @@ import com.zhangbin1027.earphoneannouncer.ui.theme.GlassTag
 internal fun PermissionsScreen(
     snapshot: PermissionSnapshot,
     onAction: (PermissionAction) -> Unit,
+    onConfirmManual: (PermissionKind) -> Unit = {},
+    onRevokeManual: (PermissionKind) -> Unit = {},
 ) {
     var expandedKinds by rememberSaveable { mutableStateOf(listOf<String>()) }
     val items = permissionGuideItems(snapshot)
@@ -71,13 +74,13 @@ internal fun PermissionsScreen(
                     color = GlassPalette.Ink,
                 )
                 Text(
-                    text = "荣耀 MagicOS 后台管理较严，以下四项逐项开启后，播报才能长期稳定。点未开启的项目可展开步骤。",
+                    text = "荣耀 MagicOS 后台管理较严，以下项目逐项开启后，播报才能长期稳定。前 3 项自动检测；自启动与后台活动无法自动检测，需手动确认。点未开启的项目可展开步骤。",
                     fontSize = 13.sp,
                     color = GlassPalette.SecondaryText,
                     lineHeight = 19.sp,
                 )
                 GlassTag(
-                    text = "已开启 $readyCount/3 项 · 自启动需手动确认",
+                    text = "已开启 $readyCount/3 项（自动检测） · 自启动/后台活动需手动确认",
                     container = GlassPalette.Primary.copy(alpha = 0.12f),
                     contentColor = GlassPalette.Primary,
                 )
@@ -96,6 +99,8 @@ internal fun PermissionsScreen(
                 },
                 onAction = { onAction(actionFor(item.kind)) },
                 onOpenAppDetails = { onAction(PermissionAction.APP_DETAILS) },
+                onConfirmManual = { onConfirmManual(item.kind) },
+                onRevokeManual = { onRevokeManual(item.kind) },
             )
         }
         item(key = "permissions-background-freeze") {
@@ -165,9 +170,79 @@ private fun PermissionGuideCard(
     onToggleExpand: () -> Unit,
     onAction: () -> Unit,
     onOpenAppDetails: () -> Unit,
+    onConfirmManual: () -> Unit,
+    onRevokeManual: () -> Unit,
 ) {
+    if (item.manual && item.confirmedAtMs != null) {
+        // User-confirmed manual item: blue info style, never a green auto-detect check.
+        GlassCard(
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            fill = Color.White.copy(alpha = 0.74f),
+            stroke = GlassPalette.Primary.copy(alpha = 0.45f),
+            strokeWidth = 1.2.dp,
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .background(GlassPalette.Primary.copy(alpha = 0.14f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_check),
+                        contentDescription = item.statusLabel,
+                        tint = GlassPalette.Primary,
+                        modifier = Modifier.size(17.dp),
+                    )
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = item.title,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = GlassPalette.Ink,
+                        )
+                        GlassTag(
+                            text = item.statusLabel,
+                            container = GlassPalette.Primary.copy(alpha = 0.12f),
+                            contentColor = GlassPalette.Primary,
+                        )
+                    }
+                    Text(
+                        text = "手动确认，并非系统自动检测；如系统设置变更请重新确认或撤销。",
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                        color = GlassPalette.SecondaryText,
+                    )
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                GlassPrimaryButton(text = "重新确认", onClick = onConfirmManual)
+                GlassSecondaryButton(text = "撤销确认", onClick = onRevokeManual)
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                GlassSecondaryButton(text = "去设置", onClick = onAction)
+                GlassSecondaryButton(text = "打开应用详情", onClick = onOpenAppDetails)
+            }
+        }
+        return
+    }
+
     if (item.ready) {
-        // Granted: green check, collapsed, no button.
+        // Auto-detected and granted: green check, collapsed, no button.
         GlassCard(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -207,7 +282,7 @@ private fun PermissionGuideCard(
         return
     }
 
-    // Missing (or manual): warm highlight, expandable steps, prominent "去开启".
+    // Missing (or unconfirmed manual): warm highlight, expandable steps, "去开启" (+ "我已开启").
     GlassCard(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         fill = Color.White.copy(alpha = 0.74f),
@@ -282,12 +357,19 @@ private fun PermissionGuideCard(
                 text = "去开启",
                 onClick = onAction,
             )
-            if (item.pathUncertain) {
-                GlassSecondaryButton(
-                    text = "打开应用详情",
-                    onClick = onOpenAppDetails,
+            if (item.manual) {
+                GlassPrimaryButton(
+                    text = "我已开启",
+                    onClick = onConfirmManual,
                 )
             }
+        }
+        if (item.pathUncertain) {
+            Spacer(Modifier.height(8.dp))
+            GlassSecondaryButton(
+                text = "打开应用详情",
+                onClick = onOpenAppDetails,
+            )
         }
     }
 }
