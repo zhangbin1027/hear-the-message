@@ -242,6 +242,76 @@ class AnnouncementDecisionPolicyTest {
     }
 
     @Test
+    fun correctionTruthTable_sevenRowsInOrder() {
+        val headsetRoute = AudioRoute(AudioRouteKind.HEADSET, EarphoneConnection.BLUETOOTH)
+        val speakerRoute = AudioRoute(AudioRouteKind.SPEAKER, EarphoneConnection.NONE)
+        val senderOnly = SpeechRequest("联系人甲", "联系人甲 发来微信消息")
+
+        // 1) 关 + 耳机 → 播（耳机）
+        assertEquals(
+            AnnouncementDecision.Speak(senderOnly, viaSpeaker = false),
+            decide(wechat, EarphoneConnection.BLUETOOTH, allowSpeaker = false, audioRoute = headsetRoute),
+        )
+        // 2) 关 + 扬声器无耳机 → 不播
+        assertEquals(
+            AnnouncementDecision.Skip(AnnouncementDecision.SkipReason.NO_EARPHONE),
+            decide(wechat, EarphoneConnection.NONE, allowSpeaker = false, audioRoute = speakerRoute),
+        )
+        // 3) 关 + 扬声器路由错（耳机连着）→ 不播
+        assertEquals(
+            AnnouncementDecision.Skip(AnnouncementDecision.SkipReason.NO_EARPHONE),
+            decide(wechat, EarphoneConnection.BLUETOOTH, allowSpeaker = false, audioRoute = speakerRoute),
+        )
+        // 4) 开 + 扬声器 → 播（仅发送人，来源+内容降级）
+        assertEquals(
+            AnnouncementDecision.Speak(senderOnly, viaSpeaker = true),
+            decide(
+                wechat,
+                EarphoneConnection.NONE,
+                allowSpeaker = true,
+                audioRoute = speakerRoute,
+                mode = AppAnnouncementMode.SOURCE_AND_CONTENT,
+            ),
+        )
+        // 5) 开 + 扬声器 + 免打扰 → 不播
+        assertEquals(
+            AnnouncementDecision.Skip(AnnouncementDecision.SkipReason.QUIET_HOURS),
+            decide(
+                wechat,
+                EarphoneConnection.NONE,
+                nowMinute = 23 * 60 + 30,
+                allowSpeaker = true,
+                audioRoute = speakerRoute,
+            ),
+        )
+        // 6) 开 + 总开关关 → 不播
+        assertEquals(
+            AnnouncementDecision.Skip(AnnouncementDecision.SkipReason.DISABLED),
+            decide(
+                wechat,
+                EarphoneConnection.NONE,
+                enabled = false,
+                allowSpeaker = true,
+                audioRoute = speakerRoute,
+            ),
+        )
+        // 7) 开 + 耳机 → 走耳机播（保留内容模式）
+        assertEquals(
+            AnnouncementDecision.Speak(
+                SpeechRequest("联系人甲", "联系人甲 发来微信消息，你好"),
+                viaSpeaker = false,
+            ),
+            decide(
+                wechat,
+                EarphoneConnection.BLUETOOTH,
+                allowSpeaker = true,
+                audioRoute = headsetRoute,
+                mode = AppAnnouncementMode.SOURCE_AND_CONTENT,
+            ),
+        )
+    }
+
+    @Test
     fun truthTableRow1_speakerOff_headsetRoute_speaksOnHeadset() {
         val route = AudioRoute(AudioRouteKind.HEADSET, EarphoneConnection.BLUETOOTH)
         assertEquals(
