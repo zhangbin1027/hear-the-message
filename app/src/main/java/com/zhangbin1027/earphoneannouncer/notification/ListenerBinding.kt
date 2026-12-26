@@ -16,7 +16,7 @@ object ListenerBinding {
     private var lastRequestAtMs = Long.MIN_VALUE / 2L
 
     @Synchronized
-    fun requestRebind(context: Context, force: Boolean = false): Boolean {
+    fun requestRebind(context: Context, force: Boolean = false, source: String = "caller"): Boolean {
         val appContext = context.applicationContext
         if (!isAccessGranted(appContext)) return false
         val now = SystemClock.elapsedRealtime()
@@ -31,7 +31,7 @@ object ListenerBinding {
         }.isSuccess
         AnnouncementDiagnostics.record(
             if (requested) DiagnosticCode.REBIND_REQUESTED else DiagnosticCode.REBIND_FAILED,
-            appContext.packageName,
+            "${appContext.packageName} source=$source",
         )
         return requested
     }

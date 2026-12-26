@@ -185,7 +185,7 @@ object AnnouncementRuntime {
                 if (ListenerBinding.isAccessGranted(ctx) &&
                     !AnnouncementDiagnostics.snapshot().listenerConnected
                 ) {
-                    ListenerBinding.requestRebind(ctx)
+                    ListenerBinding.requestRebind(ctx, source = "master_on")
                 }
                 AnnouncementDiagnostics.record(DiagnosticCode.MASTER_ON_KEEPALIVE_RESTORED)
             }
