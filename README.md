@@ -104,6 +104,37 @@ App 内「设置 → 使用说明」有同样的完整图文说明。
 # 产物：app/build/outputs/apk/release/app-release.apk
 ```
 
+### 一键门禁（本地脚本 + CI）
+
+提交前请跑一遍本地门禁（任一项失败都会以非零退出码结束）：
+
+```powershell
+# Windows PowerShell（在任意目录执行均可）
+powershell -ExecutionPolicy Bypass -File scripts/verify.ps1
+
+# 或命令行包装
+scripts\verify.bat
+
+# 环境变量未配置时可显式指定
+scripts\verify.bat -JavaHome "C:\path\to\jdk-17" -AndroidHome "C:\path\to\Android\Sdk"
+```
+
+脚本按顺序执行 6 步（输出 ASCII，Windows PowerShell 5.1 直接可读）：
+
+| 步骤 | 检查内容 | 失败条件 |
+| --- | --- | --- |
+| 1 | 密钥扫描：`git ls-files` 中不得出现 `keystore.properties`、`*.jks`、`*.keystore`、`*.p12`、`*.pem` | 发现被跟踪的签名材料 |
+| 2-4 | Gradle 门禁：`testDebugUnitTest` + `lintDebug` + `assembleDebug`（`--continue`，一次跑完） | 任一任务失败（lint 已设 `abortOnError = true`，lint error 直接失败） |
+| 5 | 权限基线：用 `aapt dump badging` 读取 debug APK 权限，与 `scripts/permissions-baseline.txt`（6 项）逐项比对 | 多一项（EXTRA）或少一项（MISSING）都失败；APK 含 `INTERNET` 直接失败 |
+| 6 | Manifest 守卫：解析 `app/src/**/AndroidManifest.xml` 的 `uses-permission` | 任一清单声明 `android.permission.INTERNET` |
+
+- 权限基线文件 `scripts/permissions-baseline.txt` 每行一个权限名；**任何权限变更必须同时修改基线文件并在 PR 中说明理由**，否则门禁失败。
+- 环境：JDK 17（`JAVA_HOME` 或 `-JavaHome`）、Android SDK 含 build-tools 的 `aapt.exe`（`ANDROID_HOME` / `ANDROID_SDK_ROOT` / `local.properties` 的 `sdk.dir` 或 `-AndroidHome`）。
+- 只想跳过 lint 调试脚本时可用 `-SkipLint`，正式提交前请完整运行。
+- 门禁不会读取、生成或上传任何 release 签名材料；`keystore.properties` 与 `*.jks` 始终只在本机、已被 `.gitignore` 排除。
+
+**GitHub Actions（`.github/workflows/build.yml`）**：`push`（任意分支）与 `pull_request` 自动运行 `testDebugUnitTest lintDebug assembleDebug`（不跑 `assembleRelease`、不做签名、不发布），并额外做一次 Manifest 无 `INTERNET` 守卫；仅上传 debug APK 作为构建产物（使用 runner 临时 debug keystore）。CI 中不存在也不引用任何签名密钥/仓库 Secret。
+
 ### 生成签名密钥（仅本地，绝不提交）
 
 ```bash
