@@ -53,6 +53,13 @@ enum class DiagnosticCode(val label: String, val severity: DiagnosticSeverity) {
     SKIPPED_SYSTEM_DND("系统勿扰已开启，已跳过", DiagnosticSeverity.INFO),
     SKIPPED_COOLDOWN("同一发送人冷却中，已跳过", DiagnosticSeverity.INFO),
     SKIPPED_INVALID("通知不满足播报条件，已跳过", DiagnosticSeverity.WARN),
+    SKIPPED_SENDER_BLACKLIST("发送人在黑名单内，已跳过", DiagnosticSeverity.INFO),
+    SKIPPED_SENDER_NOT_WHITELIST("发送人不在白名单内，已跳过", DiagnosticSeverity.INFO),
+    SKIPPED_GROUP_MUTED("群消息播报已关闭，已跳过", DiagnosticSeverity.INFO),
+    SKIPPED_GROUP_NOT_MENTIONED("群消息未@我，已跳过", DiagnosticSeverity.INFO),
+    MERGE_BUFFERED("合并播报窗口：已缓存", DiagnosticSeverity.INFO),
+    MERGE_FLUSHED("合并播报：多条已合并为一句", DiagnosticSeverity.INFO),
+    MERGE_SINGLE_FLUSH("合并播报窗口：仅 1 条，正常播报", DiagnosticSeverity.INFO),
     SPEAK_QUEUED("已进入播报队列", DiagnosticSeverity.OK),
     SPEAK_REJECTED("播报队列拒绝", DiagnosticSeverity.WARN),
     SPEAK_DIRECT_BYPASS("决策延迟超阈值，直接播报不排队", DiagnosticSeverity.WARN),
@@ -287,6 +294,10 @@ fun AnnouncementDecision.SkipReason.toDiagnosticCode(): DiagnosticCode = when (t
     AnnouncementDecision.SkipReason.SYSTEM_DND -> DiagnosticCode.SKIPPED_SYSTEM_DND
     AnnouncementDecision.SkipReason.COOLDOWN -> DiagnosticCode.SKIPPED_COOLDOWN
     AnnouncementDecision.SkipReason.INVALID_NOTIFICATION -> DiagnosticCode.SKIPPED_INVALID
+    AnnouncementDecision.SkipReason.SENDER_BLACKLISTED -> DiagnosticCode.SKIPPED_SENDER_BLACKLIST
+    AnnouncementDecision.SkipReason.SENDER_NOT_WHITELISTED -> DiagnosticCode.SKIPPED_SENDER_NOT_WHITELIST
+    AnnouncementDecision.SkipReason.GROUP_MUTED -> DiagnosticCode.SKIPPED_GROUP_MUTED
+    AnnouncementDecision.SkipReason.GROUP_NOT_MENTIONED -> DiagnosticCode.SKIPPED_GROUP_NOT_MENTIONED
     AnnouncementDecision.SkipReason.UNKNOWN_ROUTE -> DiagnosticCode.SKIPPED_UNKNOWN_ROUTE
 }
 

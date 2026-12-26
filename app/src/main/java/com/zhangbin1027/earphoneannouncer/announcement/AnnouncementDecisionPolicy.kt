@@ -5,6 +5,8 @@ import com.zhangbin1027.earphoneannouncer.audio.EarphoneConnection
 import com.zhangbin1027.earphoneannouncer.notification.NotificationParser
 import com.zhangbin1027.earphoneannouncer.notification.ParsedNotification
 import com.zhangbin1027.earphoneannouncer.settings.AppAnnouncementMode
+import com.zhangbin1027.earphoneannouncer.settings.GroupChatRule
+import com.zhangbin1027.earphoneannouncer.settings.SenderRuleMode
 import com.zhangbin1027.earphoneannouncer.tts.SpeechRequest
 
 /** Upper bound for the in-memory content digest used by SOURCE_AND_CONTENT. */
@@ -46,6 +48,10 @@ sealed interface AnnouncementDecision {
         INVALID_NOTIFICATION,
         UNKNOWN_ROUTE,
         SYSTEM_DND,
+        SENDER_BLACKLISTED,
+        SENDER_NOT_WHITELISTED,
+        GROUP_MUTED,
+        GROUP_NOT_MENTIONED,
     }
 
     data class Skip(val reason: SkipReason) : AnnouncementDecision
@@ -83,6 +89,9 @@ object AnnouncementDecisionPolicy {
         allowSpeakerWhenNoEarphone: Boolean = false,
         audioRoute: AudioRoute? = null,
         systemDndActive: Boolean = false,
+        senderRuleMode: SenderRuleMode = SenderRuleMode.OFF,
+        senderList: Set<String> = emptySet(),
+        groupChatRule: GroupChatRule = GroupChatRule(),
     ): AnnouncementDecision {
         if (!enabled) return AnnouncementDecision.Skip(AnnouncementDecision.SkipReason.DISABLED)
         if (systemDndActive) {
@@ -96,6 +105,22 @@ object AnnouncementDecisionPolicy {
             ?: notification.groupName?.takeIf { it.isNotBlank() }
         if (notification.isSummary || source == null) {
             return AnnouncementDecision.Skip(AnnouncementDecision.SkipReason.INVALID_NOTIFICATION)
+        }
+        // Sender name list (black/white) and group-chat rules run before cooldown so blocked
+        // notifications never consume a sender's cooldown window.
+        when (SenderRulePolicy.evaluate(notification, senderRuleMode, senderList)) {
+            SenderRuleOutcome.BLOCKED_BLACKLIST ->
+                return AnnouncementDecision.Skip(AnnouncementDecision.SkipReason.SENDER_BLACKLISTED)
+            SenderRuleOutcome.BLOCKED_NOT_WHITELISTED ->
+                return AnnouncementDecision.Skip(AnnouncementDecision.SkipReason.SENDER_NOT_WHITELISTED)
+            SenderRuleOutcome.ALLOW -> Unit
+        }
+        when (GroupChatRulePolicy.evaluate(notification, groupChatRule).outcome) {
+            GroupRuleOutcome.SKIP_MUTED ->
+                return AnnouncementDecision.Skip(AnnouncementDecision.SkipReason.GROUP_MUTED)
+            GroupRuleOutcome.SKIP_NOT_MENTIONED ->
+                return AnnouncementDecision.Skip(AnnouncementDecision.SkipReason.GROUP_NOT_MENTIONED)
+            GroupRuleOutcome.ALLOW -> Unit
         }
         if (lastSpokenAtMs != null && nowMs - lastSpokenAtMs < cooldownMs) {
             return AnnouncementDecision.Skip(AnnouncementDecision.SkipReason.COOLDOWN)
@@ -112,12 +137,14 @@ object AnnouncementDecisionPolicy {
 
         val viaSpeaker = audioRoute?.isSpeaker == true ||
             (audioRoute == null && earphoneConnection == EarphoneConnection.NONE)
-        // Speaker playback is audible to bystanders: degrade SOURCE_AND_CONTENT to sender only.
-        // SOUND_ONLY stays a chime (no utterance text at all).
-        val effectiveMode = if (viaSpeaker && mode == AppAnnouncementMode.SOURCE_AND_CONTENT) {
-            AppAnnouncementMode.SOURCE_ONLY
-        } else {
-            mode
+        // Group rule "sender only" forces SOURCE_ONLY for group messages, even when the app
+        // mode is SOURCE_AND_CONTENT. Speaker playback is audible to bystanders: degrade
+        // SOURCE_AND_CONTENT to sender only as well. SOUND_ONLY stays a chime.
+        val groupSenderOnly = notification.isGroup && groupChatRule.senderOnly
+        val effectiveMode = when {
+            groupSenderOnly -> AppAnnouncementMode.SOURCE_ONLY
+            viaSpeaker && mode == AppAnnouncementMode.SOURCE_AND_CONTENT -> AppAnnouncementMode.SOURCE_ONLY
+            else -> mode
         }
 
         // SOUND_ONLY never builds an utterance, so the message body cannot leak into TTS or logs.

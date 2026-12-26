@@ -2,6 +2,19 @@ package com.zhangbin1027.earphoneannouncer.settings
 
 import com.zhangbin1027.earphoneannouncer.announcement.QuietHours
 
+/** Sender name-list mode. OFF keeps every sender; the other two filter by display name. */
+enum class SenderRuleMode { OFF, BLACKLIST, WHITELIST }
+
+/** Group-chat rules; defaults preserve the earlier behaviour (group messages announced normally). */
+data class GroupChatRule(
+    /** Master switch for group messages. Off = group messages are never announced. */
+    val announceGroupMessages: Boolean = true,
+    /** Only announce group messages whose text contains an @我 marker (best effort, see policy). */
+    val mentionOnly: Boolean = false,
+    /** Announce group messages as sender-only, never reading message content. */
+    val senderOnly: Boolean = false,
+)
+
 /** Persistable user settings; notification text is intentionally absent. */
 data class AnnouncementSettings(
     val enabled: Boolean = AnnouncementSettingsPolicy.DEFAULT_ENABLED,
@@ -15,12 +28,23 @@ data class AnnouncementSettings(
     val allowSpeakerWhenNoEarphone: Boolean = AnnouncementSettingsPolicy.DEFAULT_ALLOW_SPEAKER,
     /** On by default: duck music while speaking (AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK). */
     val duckMusicWhileSpeaking: Boolean = AnnouncementSettingsPolicy.DEFAULT_DUCK_MUSIC,
+    /** Sender black/white list; off by default. Names are user-entered settings stored locally only. */
+    val senderRuleMode: SenderRuleMode = AnnouncementSettingsPolicy.DEFAULT_SENDER_RULE_MODE,
+    val senderList: Set<String> = emptySet(),
+    val groupChatRule: GroupChatRule = GroupChatRule(),
+    /** Merge a short burst of notifications into one sentence; off by default. */
+    val mergeAnnouncements: Boolean = AnnouncementSettingsPolicy.DEFAULT_MERGE_ANNOUNCEMENTS,
 )
 
 object AnnouncementSettingsPolicy {
     const val DEFAULT_ENABLED = true
     const val DEFAULT_ALLOW_SPEAKER = false
     const val DEFAULT_DUCK_MUSIC = true
+    val DEFAULT_SENDER_RULE_MODE: SenderRuleMode = SenderRuleMode.OFF
+    const val DEFAULT_GROUP_ANNOUNCE = true
+    const val DEFAULT_GROUP_MENTION_ONLY = false
+    const val DEFAULT_GROUP_SENDER_ONLY = false
+    const val DEFAULT_MERGE_ANNOUNCEMENTS = false
     const val DEFAULT_SPEECH_RATE = 1.0f
     const val DEFAULT_COOLDOWN_MS = 30_000L
     const val DEFAULT_QUIET_START_MINUTE = 23 * 60
@@ -29,6 +53,8 @@ object AnnouncementSettingsPolicy {
     const val MAX_SPEECH_RATE = 2.0f
     const val MIN_COOLDOWN_MS = 0L
     const val MAX_COOLDOWN_MS = 300_000L
+    const val MAX_SENDER_NAMES = 200
+    const val MAX_SENDER_NAME_CHARS = 40
 
     fun sanitizeSpeechRate(value: Float): Float =
         value.coerceIn(MIN_SPEECH_RATE, MAX_SPEECH_RATE)
@@ -39,6 +65,19 @@ object AnnouncementSettingsPolicy {
     fun sanitizeMinute(value: Int): Int =
         value.coerceIn(0, QuietHours.MINUTES_PER_DAY - 1)
 
+    /** Trims, collapses inner whitespace and caps the length of a user-entered sender name. */
+    fun sanitizeSenderName(raw: String): String =
+        raw.trim().replace(WHITESPACE, " ").take(MAX_SENDER_NAME_CHARS).trim()
+
+    /** Drops blanks, normalises each name and caps the number of stored names. */
+    fun sanitizeSenderList(raw: Collection<String>): Set<String> =
+        raw.asSequence()
+            .map(::sanitizeSenderName)
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .take(MAX_SENDER_NAMES)
+            .toSet()
+
     fun sanitize(settings: AnnouncementSettings): AnnouncementSettings {
         return settings.copy(
             speechRate = sanitizeSpeechRate(settings.speechRate),
@@ -47,9 +86,12 @@ object AnnouncementSettingsPolicy {
                 startMinute = sanitizeMinute(settings.quietHours.startMinute),
                 endMinute = sanitizeMinute(settings.quietHours.endMinute),
             ),
+            senderList = sanitizeSenderList(settings.senderList),
         )
     }
 
     fun isAllDayQuiet(quietHours: QuietHours): Boolean =
         quietHours.enabled && quietHours.startMinute == quietHours.endMinute
+
+    private val WHITESPACE = Regex("\\s+")
 }

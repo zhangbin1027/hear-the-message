@@ -61,6 +61,7 @@ class TtsSpeechEngine(
         val arrivedAtMs: Long,
         val bypassQueue: Boolean,
         val cooldownKey: String,
+        val extraCooldownKeys: List<String> = emptyList(),
         val retryCount: Int = 0,
     )
 
@@ -239,10 +240,15 @@ class TtsSpeechEngine(
         arrivedAtMs: Long = nowMs,
         bypassQueue: Boolean = false,
         cooldownKey: String = request.sender,
+        extraCooldownKeys: List<String> = emptyList(),
         onResult: (SpeechAdmission) -> Unit = {},
     ) {
         mainHandler.post {
-            onResult(enqueueOnMain(request, nowMs, packageName, arrivedAtMs, bypassQueue, cooldownKey))
+            onResult(
+                enqueueOnMain(
+                    request, nowMs, packageName, arrivedAtMs, bypassQueue, cooldownKey, extraCooldownKeys,
+                ),
+            )
         }
     }
 
@@ -408,6 +414,7 @@ class TtsSpeechEngine(
         arrivedAtMs: Long,
         bypassQueue: Boolean,
         cooldownKey: String,
+        extraCooldownKeys: List<String> = emptyList(),
     ): SpeechAdmission {
         check(Looper.myLooper() == Looper.getMainLooper())
         if (closed) return SpeechAdmission.INVALID
@@ -429,6 +436,7 @@ class TtsSpeechEngine(
             arrivedAtMs = arrivedAtMs,
             bypassQueue = bypassQueue,
             cooldownKey = cooldownKey,
+            extraCooldownKeys = extraCooldownKeys,
         )
         if (bypassQueue) {
             // Delayed past the threshold (e.g. after a freeze): drop whatever is pending,
@@ -506,6 +514,7 @@ class TtsSpeechEngine(
             if (result == TextToSpeech.SUCCESS) {
                 // Cooldown starts only once TTS has accepted the request.
                 lastSpokenAtMs[queued.cooldownKey] = nowMs
+                queued.extraCooldownKeys.forEach { key -> lastSpokenAtMs[key] = nowMs }
                 onSpeechStarted(queued.request, queued.cooldownKey, nowMs)
                 AnnouncementDiagnostics.record(
                     DiagnosticCode.TTS_SPEAK_ACCEPTED,

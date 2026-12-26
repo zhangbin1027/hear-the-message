@@ -2,7 +2,7 @@
 
 安卓小工具：手机连接蓝牙耳机或有线耳机时，收到勾选 App 的通知自动语音播报来源（如微信是谁发的消息），不用掏手机看。
 
-当前版本：**1.2.0**（`versionCode 11`）· 包名 `com.zhangbin1027.earphoneannouncer` · Kotlin + Compose · minSdk 29（Android 10+）
+当前版本：**1.3.0**（`versionCode 12`）· 包名 `com.zhangbin1027.earphoneannouncer` · Kotlin + Compose · minSdk 29（Android 10+）
 
 ## 功能
 
@@ -20,12 +20,12 @@
 
 ## 安装到手机
 
-Release 包由本地密钥签名，APK 文件名为 `earphone-announcer-1.2.0-release.apk`（构建产物在 `app/build/outputs/apk/release/app-release.apk`）。
+Release 包由本地密钥签名，APK 文件名为 `earphone-announcer-1.3.0-release.apk`（构建产物在 `app/build/outputs/apk/release/app-release.apk`）。
 
 ### 方式 A：adb 一条命令
 
 ```bash
-adb install -r earphone-announcer-1.2.0-release.apk
+adb install -r earphone-announcer-1.3.0-release.apk
 ```
 
 （手机需开启「开发者选项 → USB 调试」，首次连接在手机上允许调试授权。`-r` 表示覆盖安装，保留设置。）
@@ -134,6 +134,8 @@ apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
 权限清单应只有：`QUERY_ALL_PACKAGES`、`RECEIVE_BOOT_COMPLETED`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_SPECIAL_USE`、`POST_NOTIFICATIONS` 及 AndroidX 自动生成的 `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`，**不含 `INTERNET` 或任何网络权限**。
 
 ## 状态与文档
+
+版本 1.3.0（`versionCode 12`）交付 三个功能（入口按设计：应用页 →「发送人黑白名单」「群聊规则」二级页；播报页 →「合并播报」开关）：① 发送人黑白名单——可添加/删除发送人名字，黑名单（名单内不播）/白名单（只播名单内）二选一，默认关；按通知显示名匹配（群聊按发送人，解析不到按群名），名字只存本机 DataStore，诊断日志只记命中类型不记名字；② 群聊规则——群消息播报开关（关闭后群消息一律不播）、仅@我时播（只能识别通知文本里的「@我」/「有人@我」，读不到微信昵称，@昵称可能漏判；读不到正文时按正常群消息播报并如实说明，不假装过滤）、群聊只播发送人（群消息强制只报发送人，不读内容）；群聊依据通知会话标题/群名解析，解析不到按普通消息处理；③ 合并播报——默认关；开启后从第一条起 5 秒窗口内最多 5 条合并一句（如「微信3条新消息来自张三、李四」），窗口内 1 条约 1.2 秒后按原样正常播报，合并句只报来源与发送人、不播正文（扬声器同样）；纯本地、不新增权限、通知正文不落盘、现有设置不丢。
 
 版本 1.2.0（`versionCode 11`）为六屏界面改版（只做 UI 结构与视觉，未新增黑白名单/群聊规则/合并播报）：单色雾白玻璃 + 珍珠白底 + 深青点缀 `#0E6B62`；底部导航改为 首页 / 应用 / 播报 / 我的（权限不占导航，改为「我的」与首页提示条进入的二级页）；六屏为 01 首页（耳机状态大圆、已连接/就绪、播报总开关、无耳机播报开关+外放提示、试听一句黑按钮）、02 应用（应用开关+播报方式，更细控制入口仅文字说明占位不可点）、03 播报（播报内容范围、语速、同一发送人冷却、免打扰时段、音乐时降低音量开关=ducking）、04 我的（权限状态卡、端到端自检、使用说明、诊断日志、关于）、05 权限状态（二级页，手动确认口径不变）、06 诊断日志（二级页，设备信息+脱敏日志、脱敏复制/清空）；底部导航内容区底部内边距增至 184dp 防遮挡；「音乐时降低音量」新增真实持久化开关（默认开，关闭后播报不请求音频焦点、不压低音乐）；现有全部设置与功能保留不丢，首页不显示任何无真实元数据的「最近一次」，不存/不显示通知正文，未新增权限。
 
