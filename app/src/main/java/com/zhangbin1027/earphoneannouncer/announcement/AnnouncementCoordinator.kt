@@ -1,5 +1,7 @@
 package com.zhangbin1027.earphoneannouncer.announcement
 
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import com.zhangbin1027.earphoneannouncer.audio.AudioRoute
 import com.zhangbin1027.earphoneannouncer.audio.AudioRouteKind
@@ -12,7 +14,10 @@ import com.zhangbin1027.earphoneannouncer.settings.AnnouncementSettings
 import com.zhangbin1027.earphoneannouncer.settings.AnnouncementSettingsPolicy
 import com.zhangbin1027.earphoneannouncer.settings.AppAnnouncementMode
 import com.zhangbin1027.earphoneannouncer.settings.AppAnnouncementSettings
+import com.zhangbin1027.earphoneannouncer.settings.GroupChatRule
+import com.zhangbin1027.earphoneannouncer.settings.SenderRuleMode
 import com.zhangbin1027.earphoneannouncer.tts.SpeechAdmission
+import com.zhangbin1027.earphoneannouncer.tts.SpeechRequest
 import com.zhangbin1027.earphoneannouncer.tts.TtsSpeechEngine
 import kotlinx.coroutines.flow.StateFlow
 import java.io.Closeable
@@ -34,8 +39,24 @@ class AnnouncementCoordinator(
         endMinute = AnnouncementSettingsPolicy.DEFAULT_QUIET_END_MINUTE,
     )
     private var cooldownMs = AnnouncementSettingsPolicy.DEFAULT_COOLDOWN_MS
+    private var senderRuleMode = AnnouncementSettingsPolicy.DEFAULT_SENDER_RULE_MODE
+    private var senderList: Set<String> = emptySet()
+    private var groupChatRule = GroupChatRule()
+    private var mergeEnabled = AnnouncementSettingsPolicy.DEFAULT_MERGE_ANNOUNCEMENTS
     private val lastSpokenAtMs = mutableMapOf<String, Long>()
     private val deduplicator = NotificationDeduplicator()
+    private val mergeBuffer = MergeAnnouncementBuffer()
+    private val mergeHandler = Handler(Looper.getMainLooper())
+    /** Cooldown keys of every sender folded into a merged utterance, keyed by the merged key. */
+    private val mergedExtraKeys = mutableMapOf<String, List<String>>()
+
+    private val mergeTickRunnable = Runnable {
+        when (val action = mergeBuffer.onTick(nowMs())) {
+            null -> Unit
+            is MergeAction.Wait -> scheduleMergeTick(action.flushAtMs)
+            is MergeAction.Flush -> dispatchMerged(action.announcements, nowMs())
+        }
+    }
 
     /** Per-package modes are fed from the same DataStore flow as the package filter. */
     @Volatile
@@ -64,6 +85,18 @@ class AnnouncementCoordinator(
         allowSpeakerWhenNoEarphone = sanitized.allowSpeakerWhenNoEarphone
         ttsEngine.setAllowSpeaker(allowSpeakerWhenNoEarphone)
         ttsEngine.setDuckMusic(sanitized.duckMusicWhileSpeaking)
+        senderRuleMode = sanitized.senderRuleMode
+        senderList = sanitized.senderList
+        groupChatRule = sanitized.groupChatRule
+        val mergeWasEnabled = mergeEnabled
+        mergeEnabled = sanitized.mergeAnnouncements
+        if (!mergeEnabled && mergeBuffer.pendingCount > 0) {
+            // Turning merge off must not swallow already-buffered announcements.
+            mergeHandler.removeCallbacks(mergeTickRunnable)
+            dispatchMerged(mergeBuffer.drainNow(), nowMs())
+        } else if (mergeWasEnabled && !mergeEnabled) {
+            mergeHandler.removeCallbacks(mergeTickRunnable)
+        }
     }
 
     /** Makes the persisted three-way mode effective in the decision layer. */
@@ -113,6 +146,9 @@ class AnnouncementCoordinator(
             allowSpeakerWhenNoEarphone = allowSpeakerWhenNoEarphone,
             audioRoute = route,
             systemDndActive = dndActive,
+            senderRuleMode = senderRuleMode,
+            senderList = senderList,
+            groupChatRule = groupChatRule,
         )
         val contentLength = notification.content?.trim()?.takeIf { it.isNotBlank() }?.length ?: 0
         val decisionDetail = buildString {
@@ -126,6 +162,11 @@ class AnnouncementCoordinator(
             append(" connection=").append(earphoneState.value.name)
             append(" allowSpeaker=").append(allowSpeakerWhenNoEarphone)
             append(" systemDnd=").append(dndActive)
+            append(" senderRule=").append(senderRuleMode.name)
+            append(" group=").append(notification.isGroup)
+            if (notification.isGroup && groupChatRule.mentionOnly) {
+                append(" mention=").append(GroupMentionPolicy.detect(notification.content).name)
+            }
             when (decision) {
                 is AnnouncementDecision.Speak -> append(" decision=SPEAK viaSpeaker=").append(decision.viaSpeaker)
                 is AnnouncementDecision.Chime -> append(" decision=CHIME viaSpeaker=").append(decision.viaSpeaker)
@@ -147,20 +188,24 @@ class AnnouncementCoordinator(
                         "${notification.packageName} route=SPEAKER senderOnly=true",
                     )
                 }
-                ttsEngine.enqueue(
-                    request = decision.request,
-                    nowMs = timestamp,
-                    packageName = notification.packageName,
-                    arrivedAtMs = arrivedAtMs,
-                    bypassQueue = bypassQueue,
-                    cooldownKey = cooldownKey,
-                ) { admission ->
-                    val detail = if (admission == SpeechAdmission.ACCEPT) {
-                        notification.packageName
-                    } else {
-                        "${notification.packageName} admission=$admission"
-                    }
-                    AnnouncementDiagnostics.record(admission.toDiagnosticCode(), detail)
+                if (mergeEnabled && !bypassQueue) {
+                    enqueueIntoMergeWindow(
+                        packageName = notification.packageName,
+                        request = decision.request,
+                        cooldownKey = cooldownKey,
+                        viaSpeaker = decision.viaSpeaker,
+                        timestamp = timestamp,
+                    )
+                } else {
+                    enqueueSpeech(
+                        packageName = notification.packageName,
+                        request = decision.request,
+                        cooldownKey = cooldownKey,
+                        extraCooldownKeys = emptyList(),
+                        arrivedAtMs = arrivedAtMs,
+                        bypassQueue = bypassQueue,
+                        nowMs = timestamp,
+                    )
                 }
             }
             is AnnouncementDecision.Chime -> {
@@ -202,7 +247,106 @@ class AnnouncementCoordinator(
     /** Called by TTS only after TextToSpeech.speak() returns SUCCESS. */
     fun recordSpeechStarted(cooldownKey: String, timestampMs: Long) {
         lastSpokenAtMs[cooldownKey] = timestampMs
+        mergedExtraKeys.remove(cooldownKey)?.forEach { key -> lastSpokenAtMs[key] = timestampMs }
         cleanupExpired(timestampMs)
+    }
+
+    /** Adds an approved SPEAK decision to the merge window and schedules the flush. */
+    private fun enqueueIntoMergeWindow(
+        packageName: String,
+        request: SpeechRequest,
+        cooldownKey: String,
+        viaSpeaker: Boolean,
+        timestamp: Long,
+    ) {
+        val action = mergeBuffer.add(
+            MergeItem(
+                packageName = packageName,
+                request = request,
+                cooldownKey = cooldownKey,
+                viaSpeaker = viaSpeaker,
+            ),
+            timestamp,
+        )
+        when (action) {
+            is MergeAction.Wait -> {
+                AnnouncementDiagnostics.record(
+                    DiagnosticCode.MERGE_BUFFERED,
+                    "$packageName pending=${mergeBuffer.pendingCount} " +
+                        "windowMs=${MERGE_WINDOW_MS} firstWaitMs=${MERGE_FIRST_WAIT_MS} " +
+                        "maxItems=${MAX_MERGE_ITEMS}",
+                )
+                scheduleMergeTick(action.flushAtMs)
+            }
+            is MergeAction.Flush -> {
+                mergeHandler.removeCallbacks(mergeTickRunnable)
+                dispatchMerged(action.announcements, timestamp)
+            }
+        }
+    }
+
+    private fun scheduleMergeTick(atMs: Long) {
+        mergeHandler.removeCallbacks(mergeTickRunnable)
+        val delayMs = (atMs - nowMs()).coerceAtLeast(0L)
+        mergeHandler.postDelayed(mergeTickRunnable, delayMs)
+    }
+
+    /** Emits merged/single announcements through the normal TTS queue. Diagnostics stay metadata-only. */
+    private fun dispatchMerged(announcements: List<MergedAnnouncement>, nowMs: Long) {
+        announcements.forEach { announcement ->
+            if (announcement.merged) {
+                mergedExtraKeys[announcement.cooldownKey] = announcement.extraCooldownKeys
+                AnnouncementDiagnostics.record(
+                    DiagnosticCode.MERGE_FLUSHED,
+                    "${announcement.packageName} count=${announcement.count} " +
+                        "uniqueSenders=${announcement.extraCooldownKeys.size} merged=true " +
+                        "windowMs=${MERGE_WINDOW_MS} maxItems=${MAX_MERGE_ITEMS} " +
+                        "viaSpeaker=${announcement.viaSpeaker}",
+                )
+            } else {
+                AnnouncementDiagnostics.record(
+                    DiagnosticCode.MERGE_SINGLE_FLUSH,
+                    "${announcement.packageName} count=1 merged=false " +
+                        "windowMs=${MERGE_WINDOW_MS}",
+                )
+            }
+            enqueueSpeech(
+                packageName = announcement.packageName,
+                request = announcement.request,
+                cooldownKey = announcement.cooldownKey,
+                extraCooldownKeys = announcement.extraCooldownKeys,
+                arrivedAtMs = nowMs,
+                bypassQueue = false,
+                nowMs = nowMs,
+            )
+        }
+    }
+
+    private fun enqueueSpeech(
+        packageName: String,
+        request: SpeechRequest,
+        cooldownKey: String,
+        extraCooldownKeys: List<String>,
+        arrivedAtMs: Long,
+        bypassQueue: Boolean,
+        nowMs: Long,
+    ) {
+        ttsEngine.enqueue(
+            request = request,
+            nowMs = nowMs,
+            packageName = packageName,
+            arrivedAtMs = arrivedAtMs,
+            bypassQueue = bypassQueue,
+            cooldownKey = cooldownKey,
+            extraCooldownKeys = extraCooldownKeys,
+        ) { admission ->
+            val detail = if (admission == SpeechAdmission.ACCEPT) {
+                packageName
+            } else {
+                "$packageName admission=$admission"
+            }
+            AnnouncementDiagnostics.record(admission.toDiagnosticCode(), detail)
+        }
     }
 
     private fun cleanupExpired(now: Long) {
@@ -218,6 +362,9 @@ class AnnouncementCoordinator(
     }
 
     override fun close() {
+        mergeHandler.removeCallbacksAndMessages(null)
+        mergeBuffer.clear()
+        mergedExtraKeys.clear()
         ttsEngine.close()
         lastSpokenAtMs.clear()
         deduplicator.clear()

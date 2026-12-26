@@ -55,13 +55,16 @@ import com.zhangbin1027.earphoneannouncer.apps.InstalledAppCatalog
 import com.zhangbin1027.earphoneannouncer.apps.InstalledAppEntry
 import com.zhangbin1027.earphoneannouncer.apps.InstalledAppPolicy
 import com.zhangbin1027.earphoneannouncer.settings.AppAnnouncementMode
+import com.zhangbin1027.earphoneannouncer.settings.AnnouncementSettings
 import com.zhangbin1027.earphoneannouncer.settings.AppAnnouncementSettings
 import com.zhangbin1027.earphoneannouncer.settings.AppAnnouncementSettingsRepository
+import com.zhangbin1027.earphoneannouncer.settings.SenderRuleMode
 import com.zhangbin1027.earphoneannouncer.ui.TAB_CONTENT_BOTTOM_PADDING_DP
 import com.zhangbin1027.earphoneannouncer.ui.displayName
 import com.zhangbin1027.earphoneannouncer.ui.launchSettingWrite
 import com.zhangbin1027.earphoneannouncer.ui.theme.GlassCard
 import com.zhangbin1027.earphoneannouncer.ui.theme.GlassPalette
+import com.zhangbin1027.earphoneannouncer.ui.theme.GlassRowDivider
 import com.zhangbin1027.earphoneannouncer.ui.theme.glassSwitchColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -74,6 +77,9 @@ internal fun AppsScreen(
     repository: AppAnnouncementSettingsRepository,
     appSettings: AppAnnouncementSettings?,
     refreshToken: Int,
+    settings: AnnouncementSettings?,
+    onOpenSenderRules: () -> Unit,
+    onOpenGroupRules: () -> Unit,
 ) {
     val context = LocalContext.current
     val catalog = remember(context) { InstalledAppCatalog(context) }
@@ -144,11 +150,20 @@ internal fun AppsScreen(
                     lineHeight = 19.sp,
                     color = GlassPalette.SecondaryText,
                 )
-                Text(
-                    text = "更细的群聊/会话控制将在后续版本提供，当前仅提供应用级开关与播报方式。",
-                    fontSize = 12.sp,
-                    lineHeight = 18.sp,
-                    color = GlassPalette.SecondaryText.copy(alpha = 0.85f),
+            }
+        }
+        item(key = "apps-rules") {
+            GlassCard(contentPadding = PaddingValues(horizontal = 18.dp, vertical = 4.dp)) {
+                RuleLinkRow(
+                    title = "发送人黑白名单",
+                    subtitle = senderRuleSummary(settings),
+                    onClick = onOpenSenderRules,
+                )
+                GlassRowDivider()
+                RuleLinkRow(
+                    title = "群聊规则",
+                    subtitle = groupRuleSummary(settings),
+                    onClick = onOpenGroupRules,
                 )
             }
         }
@@ -456,6 +471,65 @@ private fun AppIcon(
             )
         }
     }
+}
+
+@Composable
+private fun RuleLinkRow(
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClickLabel = "打开$title", role = Role.Button, onClick = onClick)
+            .padding(vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Text(
+                text = title,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = GlassPalette.Ink,
+            )
+            Text(
+                text = subtitle,
+                fontSize = 12.sp,
+                lineHeight = 18.sp,
+                color = GlassPalette.SecondaryText,
+            )
+        }
+        Icon(
+            painter = painterResource(R.drawable.ic_chevron_right),
+            contentDescription = null,
+            tint = GlassPalette.SecondaryText.copy(alpha = 0.65f),
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+private fun senderRuleSummary(settings: AnnouncementSettings?): String {
+    val mode = settings?.senderRuleMode ?: return "读取中…"
+    val count = settings.senderList.size
+    return when (mode) {
+        SenderRuleMode.OFF -> "已关闭 · 点此设置黑名单或白名单"
+        SenderRuleMode.BLACKLIST -> "黑名单 · $count 人（名单内不播）"
+        SenderRuleMode.WHITELIST -> "白名单 · $count 人（只播名单内）"
+    }
+}
+
+private fun groupRuleSummary(settings: AnnouncementSettings?): String {
+    val rule = settings?.groupChatRule ?: return "读取中…"
+    if (!rule.announceGroupMessages) return "群消息不播"
+    val parts = mutableListOf("群消息播报")
+    if (rule.mentionOnly) parts += "仅@我时播"
+    if (rule.senderOnly) parts += "只播发送人"
+    return parts.joinToString(" · ")
 }
 
 private fun InstalledAppEntry.toListItem(): AppListItem = AppListItem(
