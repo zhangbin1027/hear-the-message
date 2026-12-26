@@ -111,6 +111,7 @@ data class DiagnosticsState(
     val audioRoute: String? = null,
     val audioFocusHeld: Boolean = false,
     val selfCheckIntervalMs: Long? = null,
+    val deviceInfo: DeviceInfo? = null,
 )
 
 /**
@@ -207,6 +208,10 @@ class DiagnosticsBuffer(
         current = current.copy(selfCheckIntervalMs = intervalMs)
     }
 
+    fun setDeviceInfo(info: DeviceInfo?) {
+        current = current.copy(deviceInfo = info)
+    }
+
     fun clearEvents() {
         current = current.copy(events = emptyList())
     }
@@ -267,6 +272,11 @@ object AnnouncementDiagnostics {
 
     fun setSelfCheckIntervalMs(intervalMs: Long?) = mutate { setSelfCheckIntervalMs(intervalMs) }
 
+    fun setDeviceInfo(info: DeviceInfo?) = mutate { setDeviceInfo(info) }
+
+    /** Reads public Build fields once and caches them in the in-memory snapshot. */
+    fun initDeviceInfo() = setDeviceInfo(DeviceInfoReader.read())
+
     fun clearEvents() = mutate { clearEvents() }
 }
 
@@ -319,6 +329,10 @@ fun buildDiagnosticsSummary(
     )
     appendLine("当前输出路由: ${state.audioRoute ?: "未知"}")
     state.selfCheckIntervalMs?.let { appendLine("自检心跳间隔: ${it / 1_000} 秒") }
+    appendLine("设备信息（仅公开 Build 字段，不含敏感标识）:")
+    state.deviceInfo?.fields()?.forEach { (label, value) ->
+        appendLine("  $label: $value")
+    } ?: appendLine("  ${DeviceInfoPolicy.UNKNOWN}")
     appendLine(
         "TTS speak 返回: ${state.lastSpeakResult ?: "-"} / 音频焦点: ${state.lastAudioFocusResult ?: "-"} / " +
             "焦点持有: ${if (state.audioFocusHeld) "是" else "否"} / 最近回调: ${state.lastUtteranceStage ?: "-"}",
