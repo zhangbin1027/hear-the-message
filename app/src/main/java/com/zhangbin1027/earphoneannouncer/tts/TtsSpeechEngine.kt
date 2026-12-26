@@ -47,6 +47,7 @@ class TtsSpeechEngine(
         const val CHIME_VOLUME = 80
         const val CHIME_DURATION_MS = 150
         const val DRAIN_RETRY_MS = 1_500L
+        const val UTTERANCE_WATCHDOG_MS = 20_000L
         const val TTS_INIT_TIMEOUT_MS = 10_000L
         const val TTS_RETRY_BASE_MS = 2_000L
         const val TTS_RETRY_MAX_MS = 30_000L
@@ -72,7 +73,7 @@ class TtsSpeechEngine(
             if (change == AudioManager.AUDIOFOCUS_LOSS ||
                 change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
             ) {
-                stopAndClear()
+                stopAndClear(reason = "focus_loss")
             }
         }
     }
@@ -82,6 +83,7 @@ class TtsSpeechEngine(
         .setOnAudioFocusChangeListener(audioFocusListener)
         .build()
 
+    private var focusSession = AudioFocusSessionState()
     private var textToSpeech: TextToSpeech? = null
     private var toneGenerator: ToneGenerator? = null
     private var initialized = false
@@ -147,6 +149,16 @@ class TtsSpeechEngine(
     private val drainRetryRunnable = Runnable {
         drainRetryScheduled = false
         if (!closed) drainQueue()
+    }
+
+    private val utteranceWatchdogRunnable = Runnable {
+        val active = activeUtteranceId
+        if (closed || active == null) return@Runnable
+        activeUtteranceId = null
+        AnnouncementDiagnostics.setLastUtteranceStage("timeout")
+        AnnouncementDiagnostics.record(DiagnosticCode.AUDIO_FOCUS_TIMEOUT, "utterance_timeout")
+        releaseFocus("timeout")
+        if (canSpeakNow()) drainQueue()
     }
 
     init {
@@ -457,24 +469,13 @@ class TtsSpeechEngine(
             )
             if (admission != SpeechAdmission.ACCEPT) continue
 
-            val focusResult = audioManager.requestAudioFocus(audioFocusRequest)
-            AnnouncementDiagnostics.setLastAudioFocusResult(focusResult)
-            if (focusResult != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
-                AnnouncementDiagnostics.record(
-                    DiagnosticCode.AUDIO_FOCUS_DENIED,
-                    "result=$focusResult",
-                )
-                if (queued.bypassQueue) {
-                    requeueBypassOrDrop(queued, nowMs, "audio_focus")
-                } else if (!SpeechQueuePolicy.isExpired(queued.enqueuedAtMs, nowMs)) {
-                    pending.addFirst(queued)
-                    scheduleDrainRetry(queued)
-                }
-                return
-            }
+            // Request ducking focus once per speech session; a denial must never drop the message.
+            ensureAudioFocusForSession()
 
             val utteranceId = UUID.randomUUID().toString()
             activeUtteranceId = utteranceId
+            mainHandler.removeCallbacks(utteranceWatchdogRunnable)
+            mainHandler.postDelayed(utteranceWatchdogRunnable, UTTERANCE_WATCHDOG_MS)
             val result = runCatching {
                 textToSpeech?.speak(
                     queued.request.utterance,
@@ -510,7 +511,8 @@ class TtsSpeechEngine(
             )
             AnnouncementDiagnostics.setLastUtteranceStage("speak_failed:$result")
             activeUtteranceId = null
-            runCatching { audioManager.abandonAudioFocusRequest(audioFocusRequest) }
+            mainHandler.removeCallbacks(utteranceWatchdogRunnable)
+            releaseFocus("speak_failed")
             if (queued.bypassQueue) {
                 requeueBypassOrDrop(queued, nowMs, "speak_failed")
             } else if (!SpeechQueuePolicy.isExpired(queued.enqueuedAtMs, nowMs)) {
@@ -602,20 +604,52 @@ class TtsSpeechEngine(
         AnnouncementDiagnostics.record(
             DiagnosticCode.AUDIO_ROUTE_CONFIRMED,
             "stage=$stage route=${route?.kind?.name ?: "inferred"} " +
-                "connection=${connection.name} speakerAllowed=$speakerAllowed ok=$ok",
+                "connection=${connection.name} named=${route?.deviceName != null} " +
+                "speakerAllowed=$speakerAllowed ok=$ok",
         )
         return ok
     }
 
+    /** Requests AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK once per continuous speech session. */
     @MainThread
-    private fun stopAndClear() {
+    private fun ensureAudioFocusForSession() {
+        if (!AudioFocusPolicy.shouldRequest(focusSession)) return
+        val result = runCatching { audioManager.requestAudioFocus(audioFocusRequest) }
+            .getOrDefault(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
+        AnnouncementDiagnostics.setLastAudioFocusResult(result)
+        val granted = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        focusSession = AudioFocusPolicy.onRequest(focusSession, granted)
+        AnnouncementDiagnostics.setAudioFocusHeld(focusSession.held)
+        AnnouncementDiagnostics.record(
+            if (granted) DiagnosticCode.AUDIO_FOCUS_GRANTED else DiagnosticCode.AUDIO_FOCUS_DENIED,
+            "result=$result mayDuck=true",
+        )
+    }
+
+    /** Abandons focus on queue-empty, error, interrupt, timeout or block so music recovers. */
+    @MainThread
+    private fun releaseFocus(reason: String) {
+        if (!focusSession.held) return
+        val abandoned = runCatching { audioManager.abandonAudioFocusRequest(audioFocusRequest) }
+            .getOrDefault(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
+        focusSession = AudioFocusPolicy.onRelease(focusSession)
+        AnnouncementDiagnostics.setAudioFocusHeld(false)
+        AnnouncementDiagnostics.record(
+            DiagnosticCode.AUDIO_FOCUS_RELEASED,
+            "reason=$reason abandonResult=$abandoned",
+        )
+    }
+
+    @MainThread
+    private fun stopAndClear(reason: String = "stop") {
         check(Looper.myLooper() == Looper.getMainLooper())
         pending.clear()
         activeUtteranceId = null
         drainRetryScheduled = false
         mainHandler.removeCallbacks(drainRetryRunnable)
+        mainHandler.removeCallbacks(utteranceWatchdogRunnable)
         runCatching { textToSpeech?.stop() }
-        runCatching { audioManager.abandonAudioFocusRequest(audioFocusRequest) }
+        releaseFocus(reason)
     }
 
     @MainThread
@@ -623,8 +657,16 @@ class TtsSpeechEngine(
         check(Looper.myLooper() == Looper.getMainLooper())
         if (activeUtteranceId != utteranceId) return
         activeUtteranceId = null
-        runCatching { audioManager.abandonAudioFocusRequest(audioFocusRequest) }
-        if (canSpeakNow()) drainQueue()
+        mainHandler.removeCallbacks(utteranceWatchdogRunnable)
+        // Keep focus while the session still has queued utterances to avoid volume flutter.
+        if (AudioFocusPolicy.shouldReleaseAfterUtterance(focusSession, pending.isNotEmpty())) {
+            releaseFocus("queue_empty")
+        }
+        if (canSpeakNow()) {
+            drainQueue()
+        } else {
+            releaseFocus("route_lost")
+        }
     }
 
     override fun close() {
