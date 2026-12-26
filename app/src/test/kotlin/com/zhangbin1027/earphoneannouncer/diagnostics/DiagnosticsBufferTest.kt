@@ -113,6 +113,22 @@ class DiagnosticsBufferTest {
             DiagnosticCode.SKIPPED_INVALID,
             AnnouncementDecision.SkipReason.INVALID_NOTIFICATION.toDiagnosticCode(),
         )
+        assertEquals(
+            DiagnosticCode.SKIPPED_SENDER_BLACKLIST,
+            AnnouncementDecision.SkipReason.SENDER_BLACKLISTED.toDiagnosticCode(),
+        )
+        assertEquals(
+            DiagnosticCode.SKIPPED_SENDER_NOT_WHITELIST,
+            AnnouncementDecision.SkipReason.SENDER_NOT_WHITELISTED.toDiagnosticCode(),
+        )
+        assertEquals(
+            DiagnosticCode.SKIPPED_GROUP_MUTED,
+            AnnouncementDecision.SkipReason.GROUP_MUTED.toDiagnosticCode(),
+        )
+        assertEquals(
+            DiagnosticCode.SKIPPED_GROUP_NOT_MENTIONED,
+            AnnouncementDecision.SkipReason.GROUP_NOT_MENTIONED.toDiagnosticCode(),
+        )
     }
 
     @Test

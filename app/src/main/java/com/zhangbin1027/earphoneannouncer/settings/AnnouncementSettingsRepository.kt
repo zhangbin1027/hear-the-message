@@ -7,6 +7,8 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.zhangbin1027.earphoneannouncer.announcement.QuietHours
 import kotlinx.coroutines.flow.Flow
@@ -48,6 +50,20 @@ class AnnouncementSettingsRepository(context: Context) {
                         ?: AnnouncementSettingsPolicy.DEFAULT_ALLOW_SPEAKER,
                     duckMusicWhileSpeaking = preferences[Keys.DUCK_MUSIC]
                         ?: AnnouncementSettingsPolicy.DEFAULT_DUCK_MUSIC,
+                    senderRuleMode = parseSenderRuleMode(preferences[Keys.SENDER_RULE_MODE]),
+                    senderList = AnnouncementSettingsPolicy.sanitizeSenderList(
+                        preferences[Keys.SENDER_LIST].orEmpty(),
+                    ),
+                    groupChatRule = GroupChatRule(
+                        announceGroupMessages = preferences[Keys.GROUP_ANNOUNCE]
+                            ?: AnnouncementSettingsPolicy.DEFAULT_GROUP_ANNOUNCE,
+                        mentionOnly = preferences[Keys.GROUP_MENTION_ONLY]
+                            ?: AnnouncementSettingsPolicy.DEFAULT_GROUP_MENTION_ONLY,
+                        senderOnly = preferences[Keys.GROUP_SENDER_ONLY]
+                            ?: AnnouncementSettingsPolicy.DEFAULT_GROUP_SENDER_ONLY,
+                    ),
+                    mergeAnnouncements = preferences[Keys.MERGE_ANNOUNCEMENTS]
+                        ?: AnnouncementSettingsPolicy.DEFAULT_MERGE_ANNOUNCEMENTS,
                 ),
             )
         }
@@ -100,6 +116,63 @@ class AnnouncementSettingsRepository(context: Context) {
         }
     }
 
+    suspend fun setSenderRuleMode(mode: SenderRuleMode) {
+        appContext.announcementSettingsDataStore.edit { preferences ->
+            preferences[Keys.SENDER_RULE_MODE] = mode.name
+        }
+    }
+
+    /** Adds one trimmed sender display name to the persisted list (no-op when blank). */
+    suspend fun addSenderName(raw: String) {
+        val name = AnnouncementSettingsPolicy.sanitizeSenderName(raw)
+        if (name.isEmpty()) return
+        appContext.announcementSettingsDataStore.edit { preferences ->
+            val current = AnnouncementSettingsPolicy.sanitizeSenderList(
+                preferences[Keys.SENDER_LIST].orEmpty(),
+            )
+            preferences[Keys.SENDER_LIST] =
+                AnnouncementSettingsPolicy.sanitizeSenderList(current + name)
+        }
+    }
+
+    suspend fun removeSenderName(raw: String) {
+        val name = AnnouncementSettingsPolicy.sanitizeSenderName(raw)
+        appContext.announcementSettingsDataStore.edit { preferences ->
+            val current = AnnouncementSettingsPolicy.sanitizeSenderList(
+                preferences[Keys.SENDER_LIST].orEmpty(),
+            )
+            preferences[Keys.SENDER_LIST] = current - name
+        }
+    }
+
+    suspend fun setGroupAnnounceEnabled(value: Boolean) {
+        appContext.announcementSettingsDataStore.edit { preferences ->
+            preferences[Keys.GROUP_ANNOUNCE] = value
+        }
+    }
+
+    suspend fun setGroupMentionOnly(value: Boolean) {
+        appContext.announcementSettingsDataStore.edit { preferences ->
+            preferences[Keys.GROUP_MENTION_ONLY] = value
+        }
+    }
+
+    suspend fun setGroupSenderOnly(value: Boolean) {
+        appContext.announcementSettingsDataStore.edit { preferences ->
+            preferences[Keys.GROUP_SENDER_ONLY] = value
+        }
+    }
+
+    suspend fun setMergeAnnouncements(value: Boolean) {
+        appContext.announcementSettingsDataStore.edit { preferences ->
+            preferences[Keys.MERGE_ANNOUNCEMENTS] = value
+        }
+    }
+
+    private fun parseSenderRuleMode(raw: String?): SenderRuleMode =
+        SenderRuleMode.entries.firstOrNull { it.name == raw }
+            ?: AnnouncementSettingsPolicy.DEFAULT_SENDER_RULE_MODE
+
     private object Keys {
         val ENABLED = booleanPreferencesKey("enabled")
         val SPEECH_RATE = floatPreferencesKey("speech_rate")
@@ -109,5 +182,11 @@ class AnnouncementSettingsRepository(context: Context) {
         val QUIET_END = intPreferencesKey("quiet_end_minute")
         val ALLOW_SPEAKER_NO_EARPHONE = booleanPreferencesKey("allow_speaker_no_earphone")
         val DUCK_MUSIC = booleanPreferencesKey("duck_music_while_speaking")
+        val SENDER_RULE_MODE = stringPreferencesKey("sender_rule_mode")
+        val SENDER_LIST = stringSetPreferencesKey("sender_list")
+        val GROUP_ANNOUNCE = booleanPreferencesKey("group_announce_enabled")
+        val GROUP_MENTION_ONLY = booleanPreferencesKey("group_mention_only")
+        val GROUP_SENDER_ONLY = booleanPreferencesKey("group_sender_only")
+        val MERGE_ANNOUNCEMENTS = booleanPreferencesKey("merge_announcements")
     }
 }

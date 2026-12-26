@@ -61,6 +61,63 @@ class AnnouncementSettingsPolicyTest {
     }
 
     @Test
+    fun ui2Defaults_areOffOrConservative() {
+        val defaults = AnnouncementSettings()
+        assertEquals(SenderRuleMode.OFF, defaults.senderRuleMode)
+        assertTrue(defaults.senderList.isEmpty())
+        assertEquals(GroupChatRule(), defaults.groupChatRule)
+        assertTrue(defaults.groupChatRule.announceGroupMessages)
+        assertFalse(defaults.groupChatRule.mentionOnly)
+        assertFalse(defaults.groupChatRule.senderOnly)
+        assertFalse(defaults.mergeAnnouncements)
+    }
+
+    @Test
+    fun sanitizeSenderName_trimsCollapsesWhitespaceAndCapsLength() {
+        assertEquals("张三", AnnouncementSettingsPolicy.sanitizeSenderName("  张三  "))
+        assertEquals("张 三", AnnouncementSettingsPolicy.sanitizeSenderName("张   三"))
+        assertEquals("", AnnouncementSettingsPolicy.sanitizeSenderName("   "))
+        assertEquals(
+            AnnouncementSettingsPolicy.MAX_SENDER_NAME_CHARS,
+            AnnouncementSettingsPolicy.sanitizeSenderName("名".repeat(100)).length,
+        )
+    }
+
+    @Test
+    fun sanitizeSenderList_dropsBlanksDedupesAndCapsCount() {
+        val cleaned = AnnouncementSettingsPolicy.sanitizeSenderList(
+            listOf(" 张三 ", "张三", "", "   ", "李四"),
+        )
+        assertEquals(setOf("张三", "李四"), cleaned)
+        val huge = (1..(AnnouncementSettingsPolicy.MAX_SENDER_NAMES + 50)).map { "人$it" }
+        assertEquals(
+            AnnouncementSettingsPolicy.MAX_SENDER_NAMES,
+            AnnouncementSettingsPolicy.sanitizeSenderList(huge).size,
+        )
+    }
+
+    @Test
+    fun sanitize_keepsSenderGroupAndMergeSettingsAndNormalizesList() {
+        val result = AnnouncementSettingsPolicy.sanitize(
+            AnnouncementSettings(
+                senderRuleMode = SenderRuleMode.WHITELIST,
+                senderList = setOf(" 张三 ", "", "李四"),
+                groupChatRule = GroupChatRule(
+                    announceGroupMessages = true,
+                    mentionOnly = true,
+                    senderOnly = true,
+                ),
+                mergeAnnouncements = true,
+            ),
+        )
+        assertEquals(SenderRuleMode.WHITELIST, result.senderRuleMode)
+        assertEquals(setOf("张三", "李四"), result.senderList)
+        assertTrue(result.groupChatRule.mentionOnly)
+        assertTrue(result.groupChatRule.senderOnly)
+        assertTrue(result.mergeAnnouncements)
+    }
+
+    @Test
     fun sanitize_repairsNumericSettingsAndKeepsValidTimeBounds() {
         val result = AnnouncementSettingsPolicy.sanitize(
             AnnouncementSettings(
