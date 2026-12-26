@@ -26,6 +26,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -42,8 +43,11 @@ import androidx.compose.ui.unit.sp
 import com.zhangbin1027.earphoneannouncer.R
 import com.zhangbin1027.earphoneannouncer.audio.AudioRoute
 import com.zhangbin1027.earphoneannouncer.audio.EarphoneConnection
+import com.zhangbin1027.earphoneannouncer.diagnostics.AnnouncementDiagnostics
+import com.zhangbin1027.earphoneannouncer.diagnostics.DiagnosticCode
 import com.zhangbin1027.earphoneannouncer.settings.AnnouncementSettingsRepository
 import com.zhangbin1027.earphoneannouncer.settings.AppAnnouncementSettingsRepository
+import com.zhangbin1027.earphoneannouncer.settings.ManualPermissionConfirmationsRepository
 import com.zhangbin1027.earphoneannouncer.ui.screens.AppsScreen
 import com.zhangbin1027.earphoneannouncer.ui.screens.DiagnosticsScreen
 import com.zhangbin1027.earphoneannouncer.ui.screens.HelpScreen
@@ -78,10 +82,16 @@ fun EarphoneAnnouncerApp(
     val appSettings by appSettingsRepository.settings.collectAsState(initial = null)
     val connection by earphoneState.collectAsState()
     val audioRoute by earphoneRoute.collectAsState()
+    val scope = rememberCoroutineScope()
+    val manualConfirmationsRepository = remember {
+        ManualPermissionConfirmationsRepository(context)
+    }
+    val manualConfirmations by manualConfirmationsRepository.confirmations
+        .collectAsState(initial = ManualPermissionConfirmations())
 
     var permissionRefresh by remember { mutableStateOf(0) }
-    val permissionSnapshot = remember(refreshToken, permissionRefresh) {
-        PermissionInspector.read(context)
+    val permissionSnapshot = remember(refreshToken, permissionRefresh, manualConfirmations) {
+        PermissionInspector.read(context).copy(manualConfirmations = manualConfirmations)
     }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -99,10 +109,33 @@ fun EarphoneAnnouncerApp(
             }
             PermissionAction.BATTERY ->
                 PermissionInspector.openBatteryOptimizationSettings(context)
-            PermissionAction.AUTOSTART ->
-                PermissionInspector.openAutostartSettings(context)
+            PermissionAction.AUTOSTART,
+            PermissionAction.BACKGROUND_ACTIVITY,
+            -> PermissionInspector.openAutostartSettings(context)
             PermissionAction.APP_DETAILS ->
                 PermissionInspector.openAppDetailsSettings(context)
+        }
+    }
+    val onConfirmManual: (PermissionKind) -> Unit = { kind ->
+        kind.toManualKind()?.let { manualKind ->
+            scope.launchSettingWrite {
+                manualConfirmationsRepository.confirm(manualKind, System.currentTimeMillis())
+                AnnouncementDiagnostics.record(
+                    DiagnosticCode.MANUAL_PERMISSION_CONFIRMED,
+                    "kind=${manualKind.name}",
+                )
+            }
+        }
+    }
+    val onRevokeManual: (PermissionKind) -> Unit = { kind ->
+        kind.toManualKind()?.let { manualKind ->
+            scope.launchSettingWrite {
+                manualConfirmationsRepository.revoke(manualKind)
+                AnnouncementDiagnostics.record(
+                    DiagnosticCode.MANUAL_PERMISSION_REVOKED,
+                    "kind=${manualKind.name}",
+                )
+            }
         }
     }
 
@@ -162,6 +195,8 @@ fun EarphoneAnnouncerApp(
                     AppTab.PERMISSIONS -> PermissionsScreen(
                         snapshot = permissionSnapshot,
                         onAction = onPermissionAction,
+                        onConfirmManual = onConfirmManual,
+                        onRevokeManual = onRevokeManual,
                     )
                 }
             }

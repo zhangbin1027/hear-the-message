@@ -2,13 +2,20 @@ package com.zhangbin1027.earphoneannouncer.announcement
 
 import android.app.NotificationManager
 import android.content.Context
+import android.content.Intent
 import android.media.AudioManager
 import com.zhangbin1027.earphoneannouncer.audio.EarphoneStateMonitor
 import com.zhangbin1027.earphoneannouncer.diagnostics.AnnouncementDiagnostics
 import com.zhangbin1027.earphoneannouncer.diagnostics.DiagnosticCode
+import com.zhangbin1027.earphoneannouncer.notification.ListenerBinding
+import com.zhangbin1027.earphoneannouncer.notification.ListenerRebindPolicy
 import com.zhangbin1027.earphoneannouncer.notification.ParsedNotification
+import com.zhangbin1027.earphoneannouncer.service.AnnouncementForegroundService
 import com.zhangbin1027.earphoneannouncer.service.ForegroundServiceLifecyclePolicy
+import com.zhangbin1027.earphoneannouncer.service.KeepAliveAction
+import com.zhangbin1027.earphoneannouncer.service.MasterSwitchLifecyclePolicy
 import com.zhangbin1027.earphoneannouncer.service.ServiceLeaseState
+import com.zhangbin1027.earphoneannouncer.settings.AnnouncementSettingsPolicy
 import com.zhangbin1027.earphoneannouncer.settings.AnnouncementSettingsRepository
 import com.zhangbin1027.earphoneannouncer.settings.AppAnnouncementSettings
 import com.zhangbin1027.earphoneannouncer.tts.TtsSpeechEngine
@@ -35,6 +42,15 @@ object AnnouncementRuntime {
     private var allowSpeakerWhenNoEarphone = false
     @Volatile
     private var onTtsReadyCallback: (() -> Unit)? = null
+    @Volatile
+    private var masterEnabled = AnnouncementSettingsPolicy.DEFAULT_ENABLED
+    @Volatile
+    private var masterLoaded = false
+    private var appContext: Context? = null
+    private var previousMasterEnabled: Boolean? = null
+
+    /** Used to gate FGS starts from UI/listener/boot until DataStore master switch is known. */
+    fun isMasterEnabled(): Boolean = !masterLoaded || masterEnabled
 
     /** Listener registers here so buffered cold-start notifications drain once TTS is ready. */
     fun setOnTtsReadyCallback(callback: (() -> Unit)?) {
@@ -43,6 +59,7 @@ object AnnouncementRuntime {
 
     @Synchronized
     fun acquire(context: Context) {
+        appContext = context.applicationContext
         if (ForegroundServiceLifecyclePolicy.shouldCreateResources(leaseState)) {
             val audioManager = context.applicationContext
                 .getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -88,7 +105,10 @@ object AnnouncementRuntime {
                     }
                     .collectLatest { settings ->
                         allowSpeakerWhenNoEarphone = settings.allowSpeakerWhenNoEarphone
+                        masterEnabled = settings.enabled
+                        masterLoaded = true
                         coordinator?.applySettings(settings)
+                        syncKeepAliveForMasterSwitch()
                     }
             }
             AnnouncementDiagnostics.record(DiagnosticCode.RUNTIME_READY)
@@ -108,6 +128,7 @@ object AnnouncementRuntime {
             coordinator = null
             monitor?.stop()
             monitor = null
+            previousMasterEnabled = null
             AnnouncementDiagnostics.record(DiagnosticCode.RUNTIME_STOPPED)
         }
         leaseState = ForegroundServiceLifecyclePolicy.release(leaseState)
@@ -146,4 +167,32 @@ object AnnouncementRuntime {
 
     @Synchronized
     fun activeLeaseCount(): Int = leaseState.references
+
+    /**
+     * Master switch lifecycle: OFF stops the foreground keep-alive service (which cancels the
+     * self-check timer in onDestroy); the settings update already disabled TTS, stopped the
+     * queue and abandoned audio focus. ON restarts keep-alive and ensures listener rebind.
+     * User settings in DataStore are never cleared by this transition.
+     */
+    private fun syncKeepAliveForMasterSwitch() {
+        val ctx = appContext ?: return
+        val action = MasterSwitchLifecyclePolicy.onSettingsChanged(masterEnabled, previousMasterEnabled)
+        previousMasterEnabled = masterEnabled
+        when (action) {
+            KeepAliveAction.STOP_SERVICE -> {
+                ctx.stopService(Intent(ctx, AnnouncementForegroundService::class.java))
+                AnnouncementDiagnostics.record(DiagnosticCode.MASTER_OFF_KEEPALIVE_STOPPED)
+            }
+            KeepAliveAction.START_AND_REBIND -> {
+                AnnouncementForegroundService.start(ctx)
+                if (ListenerBinding.isAccessGranted(ctx) &&
+                    !AnnouncementDiagnostics.snapshot().listenerConnected
+                ) {
+                    ListenerBinding.requestRebind(ctx)
+                }
+                AnnouncementDiagnostics.record(DiagnosticCode.MASTER_ON_KEEPALIVE_RESTORED)
+            }
+            KeepAliveAction.NONE -> Unit
+        }
+    }
 }
