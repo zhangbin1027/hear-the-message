@@ -2,7 +2,7 @@
 
 安卓小工具：手机连接蓝牙耳机或有线耳机时，收到勾选 App 的通知自动语音播报来源（如微信是谁发的消息），不用掏手机看。
 
-当前版本：**1.0.6**（`versionCode 7`）· 包名 `com.zhangbin1027.earphoneannouncer` · Kotlin + Compose · minSdk 29（Android 10+）
+当前版本：**1.0.7**（`versionCode 8`）· 包名 `com.zhangbin1027.earphoneannouncer` · Kotlin + Compose · minSdk 29（Android 10+）
 
 ## 功能
 
@@ -13,17 +13,19 @@
 - 无耳机播报开关（可选，默认关）：首页开启前弹出二次提示「走扬声器外放、旁人可能听见发送人」，确认后才开启；开启后无耳机走扬声器且只播发送人（来源+内容模式也降级），仍受总开关、免打扰、冷却与已勾选应用约束；有耳机优先耳机
 - 应用列表勾选：默认预选微信，每个应用独立开关与播报模式，系统应用默认隐藏可切换显示
 - 三档播报模式：只播来源 / 来源+内容（最多 40 字）/ 仅提示音
-- 中文 TTS 播报，语速可调；同一发送人冷却防刷屏；免打扰时段；群聊跟随应用内容模式
+- 中文 TTS 播报，语速可调；冷却按「应用+会话（群名）+发送人」计，不同群同名发送人互不影响；免打扰时段；群聊跟随应用内容模式
+- 冷启动缓冲：监听冷启动/重连窗口内到达的通知先入缓冲（上限 16 条、60 秒过期），设置加载与 TTS 就绪后按序处理，第一条不漏不重复；过期不补播并记诊断
+- 去重：去重键=包名+通知 key+发送人/标题哈希+postTime 窗口，摘要/子通知/更新通知不重复播
 - 纯本地不联网：不申请任何网络权限，通知内容只在内存中处理，不保存、不上传、不记日志
 
 ## 安装到手机
 
-Release 包由本地密钥签名，APK 文件名为 `earphone-announcer-1.0.6-release.apk`（构建产物在 `app/build/outputs/apk/release/app-release.apk`）。
+Release 包由本地密钥签名，APK 文件名为 `earphone-announcer-1.0.7-release.apk`（构建产物在 `app/build/outputs/apk/release/app-release.apk`）。
 
 ### 方式 A：adb 一条命令
 
 ```bash
-adb install -r earphone-announcer-1.0.6-release.apk
+adb install -r earphone-announcer-1.0.7-release.apk
 ```
 
 （手机需开启「开发者选项 → USB 调试」，首次连接在手机上允许调试授权。`-r` 表示覆盖安装，保留设置。）
@@ -66,7 +68,8 @@ MagicOS 不提供自启动状态查询，最后一项需手动确认。
 
 - 播报前确认真实输出路由；路由为扬声器且「不连接耳机也能播报」关闭时拦下不播，诊断日志记录拦截原因；
 - 默认只在耳机里出声；首页总开关关闭后所有应用静默；
-- 同一发送人冷却：默认 30 秒内只播一次（可在设置页调 0–300 秒）；
+- 冷却键=应用+会话（群名）+发送人：默认 30 秒内同一应用同一会话同一发送人只播一次（可在设置页调 0–300 秒），不同群同名发送人互不影响；
+- 去重：同一通知重复投递、摘要/子通知、更新通知不会重复播报；
 - 系统勿扰模式开启时不播报（耳机与扬声器路径均拦下，诊断记 `SKIPPED_SYSTEM_DND`）；免打扰时段内一律不播（起止时间相同 = 全天静默）；
 - 忽略没有明确发送人的通知（应用更新提示、系统汇总摘要等）；
 - 「群聊只播群名」独立开关留待后续版本接入，当前群聊跟随应用模式。
@@ -131,6 +134,8 @@ apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
 权限清单应只有：`QUERY_ALL_PACKAGES`、`RECEIVE_BOOT_COMPLETED`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_SPECIAL_USE`、`POST_NOTIFICATIONS` 及 AndroidX 自动生成的 `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`，**不含 `INTERNET` 或任何网络权限**。
 
 ## 状态与文档
+
+版本 1.0.7（`versionCode 8`）在 1.0.6 基础上新增两项：① 冷启动/重连缓冲——监听服务在设置首帧与 TTS 就绪前到达的通知先入 FIFO 缓冲（上限 16 条、60 秒过期，过期不补播并记 `STARTUP_BUFFER_EXPIRED`，满时丢弃最旧并记 `STARTUP_BUFFER_DROPPED`），就绪后按序处理且原子清空不重复；② 去重与冷却键细化——去重键=包名+通知 key+发送人/标题哈希+postTime 窗口，摘要/子通知/更新通知不重复；冷却键=应用+会话（群名）+发送人，不同群同名发送人互不影响。未新增任何权限，通知正文不落盘、诊断只记元数据。
 
 版本 1.0.6（`versionCode 7`）在 1.0.5 基础上，新增两项：① 播报 ducking——TTS 播报前用与播放一致的共享 `AudioAttributes`（`USAGE_MEDIA + CONTENT_TYPE_SPEECH`）请求 `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK` 压低音乐；连续播报同一会话持有焦点、队列空才释放，播完/出错/被打断/超时/拦截均释放恢复，焦点被拒仍照常播报，诊断只记结果与原因元数据；② 耳机型号识别——蓝牙读取 `AudioDeviceInfo.getProductName()` 显示设备名，有线显示「有线耳机」，USB-C 读不到产品名降级显示类型，拒绝蓝牙权限或 API<31 时降级为类型且不影响路由与播报，不编造型号、不新增任何权限（无 `BLUETOOTH_CONNECT`/`INTERNET`）。同步修复 1.0.5 真机发现的系统勿扰拦截（`currentInterruptionFilter` 为 NONE/PRIORITY/ALARMS 时跳过播报并记 `SKIPPED_SYSTEM_DND`）。
 

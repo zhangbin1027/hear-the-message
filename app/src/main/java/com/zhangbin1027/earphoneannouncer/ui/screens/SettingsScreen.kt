@@ -284,13 +284,13 @@ private fun SlidersCard(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = "同一发送人冷却",
+                    text = "同一会话发送人冷却",
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = GlassPalette.Ink,
                 )
                 Text(
-                    text = "短时间内同一个人连发消息只播报一次",
+                    text = "同一应用同一会话里同一个人连发只播一次，不同群互不影响",
                     fontSize = 12.sp,
                     color = GlassPalette.SecondaryText,
                 )
