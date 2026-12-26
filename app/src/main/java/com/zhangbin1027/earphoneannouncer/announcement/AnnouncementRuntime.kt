@@ -15,8 +15,8 @@ import com.zhangbin1027.earphoneannouncer.service.ForegroundServiceLifecyclePoli
 import com.zhangbin1027.earphoneannouncer.service.KeepAliveAction
 import com.zhangbin1027.earphoneannouncer.service.MasterSwitchLifecyclePolicy
 import com.zhangbin1027.earphoneannouncer.service.ServiceLeaseState
-import com.zhangbin1027.earphoneannouncer.settings.AnnouncementSettingsPolicy
 import com.zhangbin1027.earphoneannouncer.settings.AnnouncementSettingsRepository
+import com.zhangbin1027.earphoneannouncer.settings.AnnouncementSettingsState
 import com.zhangbin1027.earphoneannouncer.settings.AppAnnouncementSettings
 import com.zhangbin1027.earphoneannouncer.tts.TtsSpeechEngine
 import com.zhangbin1027.earphoneannouncer.util.RetryBackoff
@@ -39,18 +39,14 @@ object AnnouncementRuntime {
     private var settingsJob: Job? = null
     private var appSettings = AppAnnouncementSettings()
     @Volatile
-    private var allowSpeakerWhenNoEarphone = false
-    @Volatile
     private var onTtsReadyCallback: (() -> Unit)? = null
-    @Volatile
-    private var masterEnabled = AnnouncementSettingsPolicy.DEFAULT_ENABLED
-    @Volatile
-    private var masterLoaded = false
+    /** Single source of truth for announcement settings, shared with the coordinator and TTS. */
+    private val settingsState = AnnouncementSettingsState()
     private var appContext: Context? = null
     private var previousMasterEnabled: Boolean? = null
 
     /** Used to gate FGS starts from UI/listener/boot until DataStore master switch is known. */
-    fun isMasterEnabled(): Boolean = !masterLoaded || masterEnabled
+    fun isMasterEnabled(): Boolean = settingsState.isMasterEnabled
 
     /** Listener registers here so buffered cold-start notifications drain once TTS is ready. */
     fun setOnTtsReadyCallback(callback: (() -> Unit)?) {
@@ -73,7 +69,7 @@ object AnnouncementRuntime {
                     createdCoordinator?.recordSpeechStarted(cooldownKey, timestampMs)
                 },
                 earphoneRoute = createdMonitor.route,
-                allowSpeakerWhenNoEarphone = { allowSpeakerWhenNoEarphone },
+                allowSpeakerWhenNoEarphone = { settingsState.allowSpeakerWhenNoEarphone },
                 onTtsReady = { onTtsReadyCallback?.invoke() },
             )
             val notificationManager = context.applicationContext
@@ -87,8 +83,9 @@ object AnnouncementRuntime {
                         .getOrDefault(NotificationManager.INTERRUPTION_FILTER_ALL)
                     SystemDndPolicy.isDndActive(filter)
                 },
+                settingsState = settingsState,
+                appSettingsProvider = { appSettings },
             )
-            createdCoordinator.applyAppAnnouncementSettings(appSettings)
             monitor = createdMonitor
             coordinator = createdCoordinator
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -104,9 +101,9 @@ object AnnouncementRuntime {
                         true
                     }
                     .collectLatest { settings ->
-                        allowSpeakerWhenNoEarphone = settings.allowSpeakerWhenNoEarphone
-                        masterEnabled = settings.enabled
-                        masterLoaded = true
+                        // Update the single source first so gating (isMasterEnabled) and the
+                        // coordinator always observe the same snapshot.
+                        settingsState.update(settings)
                         coordinator?.applySettings(settings)
                         syncKeepAliveForMasterSwitch()
                     }
@@ -138,7 +135,6 @@ object AnnouncementRuntime {
     @Synchronized
     fun applyAppSettings(settings: AppAnnouncementSettings) {
         appSettings = settings
-        coordinator?.applyAppAnnouncementSettings(settings)
     }
 
     @Synchronized
@@ -176,6 +172,7 @@ object AnnouncementRuntime {
      */
     private fun syncKeepAliveForMasterSwitch() {
         val ctx = appContext ?: return
+        val masterEnabled = settingsState.value.enabled
         val action = MasterSwitchLifecyclePolicy.onSettingsChanged(masterEnabled, previousMasterEnabled)
         previousMasterEnabled = masterEnabled
         when (action) {
