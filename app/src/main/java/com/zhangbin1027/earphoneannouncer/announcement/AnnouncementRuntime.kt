@@ -1,5 +1,6 @@
 package com.zhangbin1027.earphoneannouncer.announcement
 
+import android.app.NotificationManager
 import android.content.Context
 import android.media.AudioManager
 import com.zhangbin1027.earphoneannouncer.audio.EarphoneStateMonitor
@@ -50,10 +51,17 @@ object AnnouncementRuntime {
                 earphoneRoute = createdMonitor.route,
                 allowSpeakerWhenNoEarphone = { allowSpeakerWhenNoEarphone },
             )
+            val notificationManager = context.applicationContext
+                .getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             createdCoordinator = AnnouncementCoordinator(
                 earphoneState = createdMonitor.state,
                 ttsEngine = tts,
                 audioRoute = createdMonitor.route,
+                systemDndActive = {
+                    val filter = runCatching { notificationManager.currentInterruptionFilter }
+                        .getOrDefault(NotificationManager.INTERRUPTION_FILTER_ALL)
+                    SystemDndPolicy.isDndActive(filter)
+                },
             )
             createdCoordinator.applyAppAnnouncementSettings(appSettings)
             monitor = createdMonitor

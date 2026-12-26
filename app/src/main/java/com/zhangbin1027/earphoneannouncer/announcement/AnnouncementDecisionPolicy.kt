@@ -45,6 +45,7 @@ sealed interface AnnouncementDecision {
         COOLDOWN,
         INVALID_NOTIFICATION,
         UNKNOWN_ROUTE,
+        SYSTEM_DND,
     }
 
     data class Skip(val reason: SkipReason) : AnnouncementDecision
@@ -81,8 +82,12 @@ object AnnouncementDecisionPolicy {
         mode: AppAnnouncementMode = AppAnnouncementMode.SOURCE_ONLY,
         allowSpeakerWhenNoEarphone: Boolean = false,
         audioRoute: AudioRoute? = null,
+        systemDndActive: Boolean = false,
     ): AnnouncementDecision {
         if (!enabled) return AnnouncementDecision.Skip(AnnouncementDecision.SkipReason.DISABLED)
+        if (systemDndActive) {
+            return AnnouncementDecision.Skip(AnnouncementDecision.SkipReason.SYSTEM_DND)
+        }
         if (isQuietTime(nowMinute, quietHours)) {
             return AnnouncementDecision.Skip(AnnouncementDecision.SkipReason.QUIET_HOURS)
         }

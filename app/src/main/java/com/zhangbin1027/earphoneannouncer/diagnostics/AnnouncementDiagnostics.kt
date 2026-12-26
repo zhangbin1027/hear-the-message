@@ -40,6 +40,7 @@ enum class DiagnosticCode(val label: String, val severity: DiagnosticSeverity) {
     SKIPPED_DISABLED("总开关已关闭，已跳过", DiagnosticSeverity.WARN),
     SKIPPED_NO_EARPHONE("未检测到耳机，已跳过", DiagnosticSeverity.WARN),
     SKIPPED_QUIET_HOURS("免打扰时段内，已跳过", DiagnosticSeverity.INFO),
+    SKIPPED_SYSTEM_DND("系统勿扰已开启，已跳过", DiagnosticSeverity.INFO),
     SKIPPED_COOLDOWN("同一发送人冷却中，已跳过", DiagnosticSeverity.INFO),
     SKIPPED_INVALID("通知不满足播报条件，已跳过", DiagnosticSeverity.WARN),
     SPEAK_QUEUED("已进入播报队列", DiagnosticSeverity.OK),
@@ -246,6 +247,7 @@ fun AnnouncementDecision.SkipReason.toDiagnosticCode(): DiagnosticCode = when (t
     AnnouncementDecision.SkipReason.DISABLED -> DiagnosticCode.SKIPPED_DISABLED
     AnnouncementDecision.SkipReason.NO_EARPHONE -> DiagnosticCode.SKIPPED_NO_EARPHONE
     AnnouncementDecision.SkipReason.QUIET_HOURS -> DiagnosticCode.SKIPPED_QUIET_HOURS
+    AnnouncementDecision.SkipReason.SYSTEM_DND -> DiagnosticCode.SKIPPED_SYSTEM_DND
     AnnouncementDecision.SkipReason.COOLDOWN -> DiagnosticCode.SKIPPED_COOLDOWN
     AnnouncementDecision.SkipReason.INVALID_NOTIFICATION -> DiagnosticCode.SKIPPED_INVALID
     AnnouncementDecision.SkipReason.UNKNOWN_ROUTE -> DiagnosticCode.SKIPPED_UNKNOWN_ROUTE

@@ -100,6 +100,10 @@ class DiagnosticsBufferTest {
             AnnouncementDecision.SkipReason.QUIET_HOURS.toDiagnosticCode(),
         )
         assertEquals(
+            DiagnosticCode.SKIPPED_SYSTEM_DND,
+            AnnouncementDecision.SkipReason.SYSTEM_DND.toDiagnosticCode(),
+        )
+        assertEquals(
             DiagnosticCode.SKIPPED_COOLDOWN,
             AnnouncementDecision.SkipReason.COOLDOWN.toDiagnosticCode(),
         )
