@@ -80,6 +80,7 @@ class AnnouncementForegroundService : Service() {
             stopSelf()
             return
         }
+        AnnouncementDiagnostics.initDeviceInfo()
         createNotificationChannel()
         val notification = buildNotification()
         val started = try {
