@@ -2,7 +2,7 @@
 
 安卓小工具：手机连接蓝牙耳机或有线耳机时，收到勾选 App 的通知自动语音播报来源（如微信是谁发的消息），不用掏手机看。
 
-当前版本：**1.3.1**（`versionCode 13`）· 包名 `com.zhangbin1027.earphoneannouncer` · Kotlin + Compose · minSdk 29（Android 10+）
+当前版本：**1.3.2**（`versionCode 14`）· 包名 `com.zhangbin1027.earphoneannouncer` · Kotlin + Compose · minSdk 29（Android 10+）
 
 ## 功能
 
@@ -20,12 +20,12 @@
 
 ## 安装到手机
 
-Release 包由本地密钥签名，APK 文件名为 `earphone-announcer-1.3.1-release.apk`（构建产物在 `app/build/outputs/apk/release/app-release.apk`）。
+Release 包由本地密钥签名，APK 文件名为 `earphone-announcer-1.3.2-release.apk`（构建产物在 `app/build/outputs/apk/release/app-release.apk`）。
 
 ### 方式 A：adb 一条命令
 
 ```bash
-adb install -r earphone-announcer-1.3.1-release.apk
+adb install -r earphone-announcer-1.3.2-release.apk
 ```
 
 （手机需开启「开发者选项 → USB 调试」，首次连接在手机上允许调试授权。`-r` 表示覆盖安装，保留设置。）
@@ -134,6 +134,8 @@ apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
 权限清单应只有：`QUERY_ALL_PACKAGES`、`RECEIVE_BOOT_COMPLETED`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_SPECIAL_USE`、`POST_NOTIFICATIONS` 及 AndroidX 自动生成的 `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`，**不含 `INTERNET` 或任何网络权限**。
 
 ## 状态与文档
+
+版本 1.3.2（`versionCode 14`）为质量 B（只做质量，不改播报口径，不新增权限）：① 自检重绑——新增 `SelfCheckRebindPolicy`：保活服务 10 秒加密心跳（监听断开即密集自检）时按「权限已授且未连接」发起 `requestRebind(force=true, source=self_check)`，同一请求间隔内不重复；上一次请求过一个完整重试间隔仍未连上则如实记 `REBIND_FAILED source=self_check still_disconnected afterMs=…` 并再次请求，只有系统真正重新绑定才记 `LISTENER_CONNECTED`（不假装恢复）；`ListenerBinding.requestRebind` 诊断 detail 增加调用来源（self_check / listener_retry / listener_disconnect / master_on）。② TTS 生命周期——新增纯状态机 `TtsLifecyclePolicy`（`TtsLifecycleState` + `reduce` 事件：InitRequested/Succeeded/Failed/RetryScheduled/RetryFired/SpeakStarted/UtteranceEnded/WatchdogTimeout/Stopped/EngineReleased/Closed），引擎的 closed/初始化/重试/当前播报字段统一由它维护：`TextToSpeech` 构造抛异常不再崩运行时而是按初始化失败重试；初始化回调时引擎对象为空改为走失败重试（不再静默卡死）；引擎切换/释放（`releaseTts`）会清掉当前播报、撤掉看门狗、释放音频焦点并刷新 TTS 状态；播报超时看门狗先 `stop()` 卡住的播报再释放焦点、清 active 并继续队列；`close()` 幂等且关闭后忽略一切迟到事件/回调；`selfCheck` 重建判定改由状态机给出。补单测 21 项（自检重绑 7 项、TTS 生命周期状态机 14 项，含 300 组随机事件序列不变量检查）；原真值表 47 行等 261 项保持全绿。
 
 版本 1.3.1（`versionCode 13`）为质量 A（只做质量，不改功能口径，不新增权限）：① 决策链真值表单测 `DecisionChainTruthTableTest`——47 行完整决策链（总开关、无耳机开关×路由、系统勿扰/免打扰时段、应用模式、黑白名单、群聊规则、冷却、无效/摘要/降级）逐行断言播/提示音/不播与诊断码，另含去重 3 行、合并窗口 4 行与 9 行安全不变量（开关关扬声器必拦、扬声器只播发送人、未知路由不猜、名单不被外放绕过）；真值表暴露并修正一处交互缺陷：群聊「只播发送人」不再把「仅提示音」模式变成语音（SOUND_ONLY 始终只响提示音）。② 状态单一来源：新增 `AnnouncementSettingsState`（进程内唯一设置快照，原子替换），运行时主开关/无耳机开关、协调器的 8 个设置副本字段、TTS 的开关提供者统一读它；应用勾选/模式由运行时单一持有经 provider 供协调器读取；监听连接状态收敛到诊断快照（删除服务内 `connected` 副本）。行为不变。③ 解析健壮性：字段 4096 字上限、发送人/群名清洗（控制字符/零宽字符/换行归一 + 64 字上限）、正文 2000 字上限、详情行 20 行上限、摘要正则前置标记词守卫与 `runCatching` 兜底；新增 16 项健壮性单测（空/空白、异常冒号格式、超长、特殊字符/孤立代理、病态括号串、400 例随机模糊输入）。
 
