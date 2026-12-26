@@ -2,7 +2,7 @@
 
 安卓小工具：手机连接蓝牙耳机或有线耳机时，收到勾选 App 的通知自动语音播报来源（如微信是谁发的消息），不用掏手机看。
 
-当前版本：**1.3.2**（`versionCode 14`）· 包名 `com.zhangbin1027.earphoneannouncer` · Kotlin + Compose · minSdk 29（Android 10+）
+当前版本：**1.3.3**（`versionCode 15`）· 包名 `com.zhangbin1027.earphoneannouncer` · Kotlin + Compose · minSdk 29（Android 10+）
 
 ## 功能
 
@@ -20,12 +20,12 @@
 
 ## 安装到手机
 
-Release 包由本地密钥签名，APK 文件名为 `earphone-announcer-1.3.2-release.apk`（构建产物在 `app/build/outputs/apk/release/app-release.apk`）。
+Release 包由本地密钥签名，APK 文件名为 `earphone-announcer-1.3.3-release.apk`（构建产物在 `app/build/outputs/apk/release/app-release.apk`）。
 
 ### 方式 A：adb 一条命令
 
 ```bash
-adb install -r earphone-announcer-1.3.2-release.apk
+adb install -r earphone-announcer-1.3.3-release.apk
 ```
 
 （手机需开启「开发者选项 → USB 调试」，首次连接在手机上允许调试授权。`-r` 表示覆盖安装，保留设置。）
@@ -92,7 +92,7 @@ App 内「设置 → 使用说明」有同样的完整图文说明。
 
 ## 本地开发与打包
 
-环境：JDK 17、Android SDK（platform 35、build-tools 34.0.0+）、Gradle wrapper 8.9。
+环境：JDK 17、Android SDK（platform 35、build-tools 35.0.0+）、Gradle wrapper 8.11.1（AGP 8.9.3 / Kotlin 2.1.21 / Compose BOM 2025.07.00）。
 
 ```bash
 # 调试构建 + 单元测试
@@ -165,6 +165,8 @@ apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
 权限清单应只有：`QUERY_ALL_PACKAGES`、`RECEIVE_BOOT_COMPLETED`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_SPECIAL_USE`、`POST_NOTIFICATIONS` 及 AndroidX 自动生成的 `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`，**不含 `INTERNET` 或任何网络权限**。
 
 ## 状态与文档
+
+版本 1.3.3（`versionCode 15`）为依赖与构建工具升级（不改功能口径、不新增权限、compileSdk/targetSdk 保持 35）：Gradle wrapper 8.9→8.11.1、AGP 8.7.3→8.9.3、Kotlin 2.0.21→2.1.21、Compose BOM 2024.12.01→2025.07.00（Compose UI 1.7.6→1.8.3、Material3 1.3.1→1.3.2）、androidx.core:core-ktx 1.15.0→1.16.0、androidx.activity:activity-compose 1.10.0→1.10.1、kotlinx-coroutines 1.9.0→1.10.2、androidx.datastore:datastore-preferences 1.1.1→1.2.0；JUnit 4.13.2 不变；未升 AGP 9.x / Kotlin 2.2+ / Compose 1.9+ / core-ktx 1.17+ / activity 1.11+ / datastore 1.3+（未升原因见依赖说明）。每步均通过 `scripts/verify` 门禁（单测 282/282、lint 0 error、assembleDebug、权限 6 项基线、无 INTERNET）。
 
 版本 1.3.2（`versionCode 14`）为自检重绑与 TTS 生命周期加固（不改播报口径，不新增权限）：① 自检重绑——新增 `SelfCheckRebindPolicy`：保活服务 10 秒加密心跳（监听断开即密集自检）时按「权限已授且未连接」发起 `requestRebind(force=true, source=self_check)`，同一请求间隔内不重复；上一次请求过一个完整重试间隔仍未连上则如实记 `REBIND_FAILED source=self_check still_disconnected afterMs=…` 并再次请求，只有系统真正重新绑定才记 `LISTENER_CONNECTED`（不假装恢复）；`ListenerBinding.requestRebind` 诊断 detail 增加调用来源（self_check / listener_retry / listener_disconnect / master_on）。② TTS 生命周期——新增纯状态机 `TtsLifecyclePolicy`（`TtsLifecycleState` + `reduce` 事件：InitRequested/Succeeded/Failed/RetryScheduled/RetryFired/SpeakStarted/UtteranceEnded/WatchdogTimeout/Stopped/EngineReleased/Closed），引擎的 closed/初始化/重试/当前播报字段统一由它维护：`TextToSpeech` 构造抛异常不再崩运行时而是按初始化失败重试；初始化回调时引擎对象为空改为走失败重试（不再静默卡死）；引擎切换/释放（`releaseTts`）会清掉当前播报、撤掉看门狗、释放音频焦点并刷新 TTS 状态；播报超时看门狗先 `stop()` 卡住的播报再释放焦点、清 active 并继续队列；`close()` 幂等且关闭后忽略一切迟到事件/回调；`selfCheck` 重建判定改由状态机给出。补单测 21 项（自检重绑 7 项、TTS 生命周期状态机 14 项，含 300 组随机事件序列不变量检查）；原真值表 47 行等 261 项保持全绿。
 
