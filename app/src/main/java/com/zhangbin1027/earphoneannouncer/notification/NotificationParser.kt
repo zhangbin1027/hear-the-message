@@ -55,6 +55,12 @@ data class ParsedNotification(
     val sourceField: ParseSource? = null,
     val isFallback: Boolean = false,
     val attempts: List<ParseAttempt> = emptyList(),
+    /** StatusBarNotification.key, used only in memory for dedup; never persisted or logged. */
+    val notificationKey: String? = null,
+    /** StatusBarNotification.postTime (epoch ms), used only for the dedup postTime window. */
+    val postTimeMs: Long = 0L,
+    /** Notification title (in memory only), used as the last-resort hash source for dedup. */
+    val title: String? = null,
 ) {
     val hasSource: Boolean
         get() = !sender.isNullOrBlank() || !groupName.isNullOrBlank() || isFallback

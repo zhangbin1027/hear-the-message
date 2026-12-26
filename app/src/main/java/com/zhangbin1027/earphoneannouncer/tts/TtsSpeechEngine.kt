@@ -37,9 +37,10 @@ class TtsSpeechEngine(
     context: Context,
     private val earphoneState: StateFlow<EarphoneConnection>,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
-    private val onSpeechStarted: (SpeechRequest, Long) -> Unit = { _, _ -> },
+    private val onSpeechStarted: (SpeechRequest, String, Long) -> Unit = { _, _, _ -> },
     private val earphoneRoute: StateFlow<AudioRoute>? = null,
     private val allowSpeakerWhenNoEarphone: () -> Boolean = { false },
+    private val onTtsReady: () -> Unit = {},
 ) : Closeable {
     private companion object {
         const val MIN_SPEECH_RATE = 0.5f
@@ -59,6 +60,7 @@ class TtsSpeechEngine(
         val packageName: String,
         val arrivedAtMs: Long,
         val bypassQueue: Boolean,
+        val cooldownKey: String,
         val retryCount: Int = 0,
     )
 
@@ -224,10 +226,11 @@ class TtsSpeechEngine(
         packageName: String = "",
         arrivedAtMs: Long = nowMs,
         bypassQueue: Boolean = false,
+        cooldownKey: String = request.sender,
         onResult: (SpeechAdmission) -> Unit = {},
     ) {
         mainHandler.post {
-            onResult(enqueueOnMain(request, nowMs, packageName, arrivedAtMs, bypassQueue))
+            onResult(enqueueOnMain(request, nowMs, packageName, arrivedAtMs, bypassQueue, cooldownKey))
         }
     }
 
@@ -379,6 +382,7 @@ class TtsSpeechEngine(
             )
             AnnouncementDiagnostics.record(DiagnosticCode.TTS_READY, "attempt=$ttsInitAttempt")
             drainQueue()
+            onTtsReady()
         } else {
             handleTtsInitFailure("language=$languageResult")
         }
@@ -391,6 +395,7 @@ class TtsSpeechEngine(
         packageName: String,
         arrivedAtMs: Long,
         bypassQueue: Boolean,
+        cooldownKey: String,
     ): SpeechAdmission {
         check(Looper.myLooper() == Looper.getMainLooper())
         if (closed) return SpeechAdmission.INVALID
@@ -399,7 +404,7 @@ class TtsSpeechEngine(
             request = request,
             enabled = enabled,
             nowMs = nowMs,
-            lastSpokenAtMs = lastSpokenAtMs[request.sender],
+            lastSpokenAtMs = lastSpokenAtMs[cooldownKey],
             cooldownMs = cooldownMs,
         )
         if (admission != SpeechAdmission.ACCEPT) return admission
@@ -411,6 +416,7 @@ class TtsSpeechEngine(
             packageName = packageName,
             arrivedAtMs = arrivedAtMs,
             bypassQueue = bypassQueue,
+            cooldownKey = cooldownKey,
         )
         if (bypassQueue) {
             // Delayed past the threshold (e.g. after a freeze): drop whatever is pending,
@@ -464,7 +470,7 @@ class TtsSpeechEngine(
                 request = queued.request,
                 enabled = enabled,
                 nowMs = nowMs,
-                lastSpokenAtMs = lastSpokenAtMs[queued.request.sender],
+                lastSpokenAtMs = lastSpokenAtMs[queued.cooldownKey],
                 cooldownMs = cooldownMs,
             )
             if (admission != SpeechAdmission.ACCEPT) continue
@@ -487,8 +493,8 @@ class TtsSpeechEngine(
             AnnouncementDiagnostics.setLastSpeakResult(result)
             if (result == TextToSpeech.SUCCESS) {
                 // Cooldown starts only once TTS has accepted the request.
-                lastSpokenAtMs[queued.request.sender] = nowMs
-                onSpeechStarted(queued.request, nowMs)
+                lastSpokenAtMs[queued.cooldownKey] = nowMs
+                onSpeechStarted(queued.request, queued.cooldownKey, nowMs)
                 AnnouncementDiagnostics.record(
                     DiagnosticCode.TTS_SPEAK_ACCEPTED,
                     "result=SUCCESS",

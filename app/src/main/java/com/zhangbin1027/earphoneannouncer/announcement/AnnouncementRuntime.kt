@@ -33,6 +33,13 @@ object AnnouncementRuntime {
     private var appSettings = AppAnnouncementSettings()
     @Volatile
     private var allowSpeakerWhenNoEarphone = false
+    @Volatile
+    private var onTtsReadyCallback: (() -> Unit)? = null
+
+    /** Listener registers here so buffered cold-start notifications drain once TTS is ready. */
+    fun setOnTtsReadyCallback(callback: (() -> Unit)?) {
+        onTtsReadyCallback = callback
+    }
 
     @Synchronized
     fun acquire(context: Context) {
@@ -45,11 +52,12 @@ object AnnouncementRuntime {
             val tts = TtsSpeechEngine(
                 context = context.applicationContext,
                 earphoneState = createdMonitor.state,
-                onSpeechStarted = { request, timestampMs ->
-                    createdCoordinator?.recordSpeechStarted(request.sender, timestampMs)
+                onSpeechStarted = { _, cooldownKey, timestampMs ->
+                    createdCoordinator?.recordSpeechStarted(cooldownKey, timestampMs)
                 },
                 earphoneRoute = createdMonitor.route,
                 allowSpeakerWhenNoEarphone = { allowSpeakerWhenNoEarphone },
+                onTtsReady = { onTtsReadyCallback?.invoke() },
             )
             val notificationManager = context.applicationContext
                 .getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager

@@ -9,6 +9,8 @@ import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import com.zhangbin1027.earphoneannouncer.announcement.AnnouncementRuntime
+import com.zhangbin1027.earphoneannouncer.announcement.NotificationStartupBuffer
+import com.zhangbin1027.earphoneannouncer.announcement.StartupBufferOutcome
 import com.zhangbin1027.earphoneannouncer.diagnostics.AnnouncementDiagnostics
 import com.zhangbin1027.earphoneannouncer.diagnostics.DiagnosticCode
 import com.zhangbin1027.earphoneannouncer.service.AnnouncementForegroundService
@@ -27,6 +29,7 @@ private const val EXTRA_TICKER_TEXT_KEY = "android.tickerText"
 
 class EarphoneNotificationListenerService : NotificationListenerService() {
     private val packageFilter = NotificationPackageFilter()
+    private val startupBuffer = NotificationStartupBuffer()
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val mainHandler = Handler(Looper.getMainLooper())
     private var connected = false
@@ -50,6 +53,7 @@ class EarphoneNotificationListenerService : NotificationListenerService() {
         connected = false
         AnnouncementDiagnostics.setListenerConnected(false)
         AnnouncementRuntime.acquire(this)
+        AnnouncementRuntime.setOnTtsReadyCallback { drainStartupBuffer() }
         serviceScope.launch {
             AppAnnouncementSettingsRepository(this@EarphoneNotificationListenerService)
                 .settings
@@ -69,6 +73,7 @@ class EarphoneNotificationListenerService : NotificationListenerService() {
                         selectedCount = settings.selectedPackages.size,
                     )
                     AnnouncementRuntime.applyAppSettings(settings)
+                    drainStartupBuffer()
                 }
         }
     }
@@ -89,6 +94,7 @@ class EarphoneNotificationListenerService : NotificationListenerService() {
         }
         disconnectedAtMs = null
         AnnouncementDiagnostics.record(DiagnosticCode.LISTENER_CONNECTED, packageName)
+        drainStartupBuffer()
         // Backup keepalive: a successful bind is a good moment to make sure the FGS exists.
         AnnouncementForegroundService.start(this)
     }
@@ -111,16 +117,6 @@ class EarphoneNotificationListenerService : NotificationListenerService() {
         val packageName = sbn.packageName ?: return
         val arrivedAtMs = SystemClock.elapsedRealtime()
         AnnouncementDiagnostics.onIncoming(packageName)
-        if (!packageFilter.hasReceivedFirstSnapshot()) {
-            AnnouncementDiagnostics.record(DiagnosticCode.GATE_NOT_READY, packageName)
-            return
-        }
-        if (!packageFilter.isSelected(packageName)) {
-            AnnouncementDiagnostics.noteIgnored(packageName)
-            return
-        }
-        // Self-heal a missing/reclaimed engine before deciding this notification.
-        AnnouncementRuntime.selfCheck()
         val notification = sbn.notification
         val extras = notification?.extras
         val flags = notification?.flags ?: 0
@@ -175,7 +171,84 @@ class EarphoneNotificationListenerService : NotificationListenerService() {
         if (parsed.isFallback) {
             AnnouncementDiagnostics.record(DiagnosticCode.SENDER_FALLBACK, packageName)
         }
-        onNotificationParsed(parsed, arrivedAtMs)
+        // Dedup/cooldown metadata stays in memory only; never persisted or logged as content.
+        val enriched = parsed.copy(
+            notificationKey = sbn.key,
+            postTimeMs = sbn.postTime,
+            title = extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString(),
+        )
+        if (packageFilter.hasReceivedFirstSnapshot() && !packageFilter.isSelected(packageName)) {
+            AnnouncementDiagnostics.noteIgnored(packageName)
+            return
+        }
+        if (!startupReady()) {
+            bufferOrDrop(enriched, arrivedAtMs)
+            return
+        }
+        deliverParsed(enriched, arrivedAtMs)
+    }
+
+    /** Ready = package selection loaded from DataStore AND TTS engine initialized. */
+    private fun startupReady(): Boolean =
+        packageFilter.hasReceivedFirstSnapshot() && AnnouncementDiagnostics.snapshot().ttsReady
+
+    private fun bufferOrDrop(notification: ParsedNotification, arrivedAtMs: Long) {
+        val packageName = notification.packageName
+        val result = startupBuffer.enqueue(
+            notification = notification,
+            arrivedAtMs = arrivedAtMs,
+            ready = startupReady(),
+            nowMs = SystemClock.elapsedRealtime(),
+        )
+        if (result.expiredDropped > 0) {
+            AnnouncementDiagnostics.record(
+                DiagnosticCode.STARTUP_BUFFER_EXPIRED,
+                "$packageName dropped=${result.expiredDropped}",
+            )
+        }
+        when (result.outcome) {
+            StartupBufferOutcome.DELIVER_NOW -> deliverParsed(notification, arrivedAtMs)
+            StartupBufferOutcome.BUFFERED -> AnnouncementDiagnostics.record(
+                DiagnosticCode.STARTUP_BUFFERED,
+                "$packageName buffered=${result.entries.size}",
+            )
+            StartupBufferOutcome.DROPPED_CAP -> AnnouncementDiagnostics.record(
+                DiagnosticCode.STARTUP_BUFFER_DROPPED,
+                "$packageName capDropped=${result.capDropped} buffered=${result.entries.size}",
+            )
+            StartupBufferOutcome.DROPPED_EXPIRED -> Unit
+        }
+    }
+
+    /** Drains buffered cold-start/reconnect notifications in FIFO order once settings and TTS are ready. */
+    private fun drainStartupBuffer() {
+        if (!startupReady()) return
+        val result = startupBuffer.drain(ready = true, nowMs = SystemClock.elapsedRealtime())
+        if (result.expiredCount > 0) {
+            AnnouncementDiagnostics.record(
+                DiagnosticCode.STARTUP_BUFFER_EXPIRED,
+                "drainExpired=${result.expiredCount}",
+            )
+        }
+        if (result.toDeliver.isEmpty()) return
+        AnnouncementDiagnostics.record(
+            DiagnosticCode.STARTUP_BUFFER_DRAINED,
+            "count=${result.toDeliver.size}",
+        )
+        result.toDeliver.forEach { entry ->
+            deliverParsed(entry.notification, entry.arrivedAtMs)
+        }
+    }
+
+    private fun deliverParsed(notification: ParsedNotification, arrivedAtMs: Long) {
+        val packageName = notification.packageName
+        if (!packageFilter.isSelected(packageName)) {
+            AnnouncementDiagnostics.noteIgnored(packageName)
+            return
+        }
+        // Self-heal a missing/reclaimed engine before deciding this notification.
+        AnnouncementRuntime.selfCheck()
+        onNotificationParsed(notification, arrivedAtMs)
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) = Unit
@@ -185,6 +258,8 @@ class EarphoneNotificationListenerService : NotificationListenerService() {
         connected = false
         AnnouncementDiagnostics.setListenerConnected(false)
         AnnouncementDiagnostics.record(DiagnosticCode.LISTENER_DESTROYED, packageName)
+        AnnouncementRuntime.setOnTtsReadyCallback(null)
+        startupBuffer.clear()
         serviceScope.cancel()
         AnnouncementRuntime.release()
         super.onDestroy()
