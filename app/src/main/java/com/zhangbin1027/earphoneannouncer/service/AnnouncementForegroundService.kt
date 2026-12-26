@@ -18,7 +18,6 @@ import com.zhangbin1027.earphoneannouncer.announcement.AnnouncementRuntime
 import com.zhangbin1027.earphoneannouncer.diagnostics.AnnouncementDiagnostics
 import com.zhangbin1027.earphoneannouncer.diagnostics.DiagnosticCode
 import com.zhangbin1027.earphoneannouncer.notification.ListenerBinding
-import com.zhangbin1027.earphoneannouncer.notification.ListenerRebindPolicy
 
 class AnnouncementForegroundService : Service() {
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -26,6 +25,7 @@ class AnnouncementForegroundService : Service() {
     private var lastLoggedIntervalMs: Long? = null
     private var wasHealthy = false
     private var recoveryUntilMs = 0L
+    private var lastSelfCheckRebindAtMs: Long? = null
 
     /**
      * Background freeze self-check: if the listener dropped, rebind immediately (never masked
@@ -37,8 +37,39 @@ class AnnouncementForegroundService : Service() {
             if (!AnnouncementRuntime.isMasterEnabled()) return
             val accessGranted = ListenerBinding.isAccessGranted(this@AnnouncementForegroundService)
             var state = AnnouncementDiagnostics.snapshot()
-            if (ListenerRebindPolicy.shouldRebind(accessGranted, state.listenerConnected)) {
-                ListenerBinding.requestRebind(this@AnnouncementForegroundService, force = true)
+            val rebindNowMs = android.os.SystemClock.elapsedRealtime()
+            // A request that is still not effective after a full dense interval failed: say so
+            // honestly instead of pretending the listener recovered.
+            if (SelfCheckRebindPolicy.isPreviousRequestIneffective(
+                    lastRequestAtMs = lastSelfCheckRebindAtMs,
+                    listenerConnected = state.listenerConnected,
+                    nowMs = rebindNowMs,
+                    retryIntervalMs = SelfCheckPolicy.DENSE_INTERVAL_MS,
+                )
+            ) {
+                val waitedMs = rebindNowMs - (lastSelfCheckRebindAtMs ?: rebindNowMs)
+                AnnouncementDiagnostics.record(
+                    DiagnosticCode.REBIND_FAILED,
+                    "source=self_check still_disconnected afterMs=$waitedMs",
+                )
+            }
+            when (SelfCheckRebindPolicy.decide(
+                accessGranted = accessGranted,
+                listenerConnected = state.listenerConnected,
+                nowMs = rebindNowMs,
+                lastRequestAtMs = lastSelfCheckRebindAtMs,
+                retryIntervalMs = SelfCheckPolicy.DENSE_INTERVAL_MS,
+            )) {
+                RebindCheckAction.REQUEST_REBIND -> {
+                    lastSelfCheckRebindAtMs = rebindNowMs
+                    ListenerBinding.requestRebind(
+                        this@AnnouncementForegroundService,
+                        force = true,
+                        source = "self_check",
+                    )
+                }
+                RebindCheckAction.NO_ACTION -> lastSelfCheckRebindAtMs = null
+                RebindCheckAction.WAIT_FOR_RETRY -> Unit
             }
             AnnouncementRuntime.selfCheck()
             state = AnnouncementDiagnostics.snapshot()

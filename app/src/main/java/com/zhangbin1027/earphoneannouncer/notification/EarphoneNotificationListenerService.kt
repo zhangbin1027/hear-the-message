@@ -44,7 +44,11 @@ class EarphoneNotificationListenerService : NotificationListenerService() {
         override fun run() {
             if (isListenerConnected()) return
             if (!ListenerBinding.isAccessGranted(this@EarphoneNotificationListenerService)) return
-            ListenerBinding.requestRebind(this@EarphoneNotificationListenerService, force = true)
+            ListenerBinding.requestRebind(
+                this@EarphoneNotificationListenerService,
+                force = true,
+                source = "listener_retry",
+            )
             if (isListenerConnected()) return
             val delayMs = ListenerRebindPolicy.retryDelayMs(rebindAttempts)
             rebindAttempts += 1
@@ -113,7 +117,7 @@ class EarphoneNotificationListenerService : NotificationListenerService() {
         AnnouncementDiagnostics.record(DiagnosticCode.LISTENER_DISCONNECTED, packageName)
         // Rebind immediately instead of waiting for the backoff timer, then keep retrying.
         if (ListenerBinding.isAccessGranted(this)) {
-            ListenerBinding.requestRebind(this, force = true)
+            ListenerBinding.requestRebind(this, force = true, source = "listener_disconnect")
         }
         scheduleRebind()
     }
