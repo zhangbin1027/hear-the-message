@@ -30,6 +30,8 @@ object AnnouncementRuntime {
     private var settingsScope: CoroutineScope? = null
     private var settingsJob: Job? = null
     private var appSettings = AppAnnouncementSettings()
+    @Volatile
+    private var allowSpeakerWhenNoEarphone = false
 
     @Synchronized
     fun acquire(context: Context) {
@@ -45,8 +47,14 @@ object AnnouncementRuntime {
                 onSpeechStarted = { request, timestampMs ->
                     createdCoordinator?.recordSpeechStarted(request.sender, timestampMs)
                 },
+                earphoneRoute = createdMonitor.route,
+                allowSpeakerWhenNoEarphone = { allowSpeakerWhenNoEarphone },
             )
-            createdCoordinator = AnnouncementCoordinator(createdMonitor.state, tts)
+            createdCoordinator = AnnouncementCoordinator(
+                earphoneState = createdMonitor.state,
+                ttsEngine = tts,
+                audioRoute = createdMonitor.route,
+            )
             createdCoordinator.applyAppAnnouncementSettings(appSettings)
             monitor = createdMonitor
             coordinator = createdCoordinator
@@ -63,6 +71,7 @@ object AnnouncementRuntime {
                         true
                     }
                     .collectLatest { settings ->
+                        allowSpeakerWhenNoEarphone = settings.allowSpeakerWhenNoEarphone
                         coordinator?.applySettings(settings)
                     }
             }

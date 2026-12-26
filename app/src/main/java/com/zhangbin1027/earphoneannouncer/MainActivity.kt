@@ -42,6 +42,7 @@ class MainActivity : ComponentActivity() {
                     settingsRepository = settingsRepository,
                     appSettingsRepository = appSettingsRepository,
                     earphoneState = earphoneMonitor.state,
+                    earphoneRoute = earphoneMonitor.route,
                     refreshToken = refreshToken,
                 )
             }

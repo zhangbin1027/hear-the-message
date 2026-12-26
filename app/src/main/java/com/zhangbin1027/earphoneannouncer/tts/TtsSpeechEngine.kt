@@ -12,6 +12,8 @@ import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import androidx.annotation.MainThread
+import com.zhangbin1027.earphoneannouncer.audio.AudioRoute
+import com.zhangbin1027.earphoneannouncer.audio.AudioRouteKind
 import com.zhangbin1027.earphoneannouncer.audio.EarphoneConnection
 import com.zhangbin1027.earphoneannouncer.diagnostics.AnnouncementDiagnostics
 import com.zhangbin1027.earphoneannouncer.diagnostics.DiagnosticCode
@@ -36,6 +38,8 @@ class TtsSpeechEngine(
     private val earphoneState: StateFlow<EarphoneConnection>,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
     private val onSpeechStarted: (SpeechRequest, Long) -> Unit = { _, _ -> },
+    private val earphoneRoute: StateFlow<AudioRoute>? = null,
+    private val allowSpeakerWhenNoEarphone: () -> Boolean = { false },
 ) : Closeable {
     private companion object {
         const val MIN_SPEECH_RATE = 0.5f
@@ -86,6 +90,7 @@ class TtsSpeechEngine(
     private var initialized = false
     private var chineseLanguageAvailable = false
     private var enabled = false
+    private var speakerAllowed = allowSpeakerWhenNoEarphone()
     private var speechRate = 1.0f
     private var cooldownMs = DEFAULT_SAME_SENDER_COOLDOWN_MS
     private var activeUtteranceId: String? = null
@@ -151,7 +156,7 @@ class TtsSpeechEngine(
         createTextToSpeech()
         stateJob = scope.launch(Dispatchers.Main.immediate) {
             earphoneState.collectLatest { connection ->
-                if (connection == EarphoneConnection.NONE) {
+                if (connection == EarphoneConnection.NONE && !speakerAllowed) {
                     stopAndClear()
                 } else {
                     drainQueue()
@@ -184,6 +189,19 @@ class TtsSpeechEngine(
             if (closed) return@post
             cooldownMs = value.coerceAtLeast(0L)
             cleanupExpiredCooldowns(SystemClock.elapsedRealtime())
+        }
+    }
+
+    /** Safe to call from any thread; enables speaker fallback only when the user confirmed it. */
+    fun setAllowSpeaker(value: Boolean) {
+        mainHandler.post {
+            if (closed) return@post
+            speakerAllowed = value
+            if (!value && earphoneState.value == EarphoneConnection.NONE) {
+                stopAndClear()
+            } else {
+                drainQueue()
+            }
         }
     }
 
@@ -229,7 +247,7 @@ class TtsSpeechEngine(
         onResult: (Boolean) -> Unit = {},
     ) {
         mainHandler.post {
-            if (closed || !enabled || earphoneState.value == EarphoneConnection.NONE) {
+            if (closed || !enabled || !canSpeakNow() || !confirmRoute("chime")) {
                 AnnouncementDiagnostics.setLastChimeResult(false)
                 AnnouncementDiagnostics.record(DiagnosticCode.CHIME_FAILED, "not_ready")
                 onResult(false)
@@ -376,7 +394,7 @@ class TtsSpeechEngine(
             cooldownMs = cooldownMs,
         )
         if (admission != SpeechAdmission.ACCEPT) return admission
-        if (earphoneState.value == EarphoneConnection.NONE) return SpeechAdmission.INVALID
+        if (!canSpeakNow() || !confirmRoute("enqueue")) return SpeechAdmission.INVALID
 
         val queued = QueuedSpeech(
             request = request,
@@ -401,8 +419,8 @@ class TtsSpeechEngine(
     @MainThread
     private fun drainQueue(nowMs: Long = SystemClock.elapsedRealtime()) {
         check(Looper.myLooper() == Looper.getMainLooper())
-        if (closed || !enabled) return
-        if (earphoneState.value == EarphoneConnection.NONE) return
+        if (closed || !enabled || pending.isEmpty()) return
+        if (!canSpeakNow() || !confirmRoute("drain")) return
         if (activeUtteranceId != null) return
         if (!initialized || !chineseLanguageAvailable) {
             if (pending.isNotEmpty()) {
@@ -564,6 +582,35 @@ class TtsSpeechEngine(
     }
 
     @MainThread
+    private fun canSpeakNow(): Boolean =
+        earphoneState.value != EarphoneConnection.NONE || speakerAllowed
+
+    /** Confirms the real output route before speaking. Unknown routes fail closed. */
+    @MainThread
+    private fun confirmRoute(stage: String): Boolean {
+        val route = earphoneRoute?.value
+        val connection = earphoneState.value
+        val label = route?.displayName ?: when (connection) {
+            EarphoneConnection.BLUETOOTH -> "蓝牙耳机"
+            EarphoneConnection.WIRED -> "有线耳机"
+            EarphoneConnection.NONE -> "扬声器（未连接耳机）"
+        }
+        AnnouncementDiagnostics.setAudioRoute(label)
+        val ok = when {
+            route == null -> true
+            route.kind == AudioRouteKind.HEADSET -> route.connection == connection
+            route.kind == AudioRouteKind.SPEAKER -> speakerAllowed
+            else -> false
+        }
+        AnnouncementDiagnostics.record(
+            DiagnosticCode.AUDIO_ROUTE_CONFIRMED,
+            "stage=$stage route=${route?.kind?.name ?: "inferred"} " +
+                "connection=${connection.name} speakerAllowed=$speakerAllowed ok=$ok",
+        )
+        return ok
+    }
+
+    @MainThread
     private fun stopAndClear() {
         check(Looper.myLooper() == Looper.getMainLooper())
         pending.clear()
@@ -580,7 +627,7 @@ class TtsSpeechEngine(
         if (activeUtteranceId != utteranceId) return
         activeUtteranceId = null
         runCatching { audioManager.abandonAudioFocusRequest(audioFocusRequest) }
-        if (earphoneState.value != EarphoneConnection.NONE) drainQueue()
+        if (canSpeakNow()) drainQueue()
     }
 
     override fun close() {

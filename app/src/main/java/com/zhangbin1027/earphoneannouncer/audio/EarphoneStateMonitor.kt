@@ -10,16 +10,21 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Observes audio output routing without owning any long-lived Android service.
+ * Observes real audio output routing without owning any long-lived Android service.
  * Call start/stop from the lifecycle owner; both operations are idempotent.
+ * No permissions are added; `state` remains the derived headset connection for existing code.
  */
 class EarphoneStateMonitor(
     private val audioManager: AudioManager,
     private val callbackHandler: Handler = Handler(Looper.getMainLooper()),
 ) {
+    private val mutableRoute = MutableStateFlow(
+        AudioRoute(AudioRouteKind.UNKNOWN, EarphoneConnection.NONE),
+    )
     private val mutableState = MutableStateFlow(EarphoneConnection.NONE)
     private var registered = false
 
+    val route: StateFlow<AudioRoute> = mutableRoute.asStateFlow()
     val state: StateFlow<EarphoneConnection> = mutableState.asStateFlow()
 
     @Synchronized
@@ -42,15 +47,18 @@ class EarphoneStateMonitor(
 
     /** Refreshes synchronously and is safe to call from an audio-device callback. */
     fun refresh() {
-        val outputTypes = try {
-            audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-                .map(AudioDeviceInfo::getType)
-                .toSet()
-        } catch (_: SecurityException) {
-            // Some platform builds restrict Bluetooth device inspection; fail closed.
-            emptySet()
-        }
-        mutableState.value = EarphoneDeviceClassifier.classify(outputTypes)
+        val devices = readOutputDevices()
+        val resolved = AudioRoutePolicy.fromDevices(devices)
+        mutableRoute.value = resolved
+        mutableState.value = resolved.connection
+    }
+
+    private fun readOutputDevices(): List<AudioDeviceDescription> = try {
+        audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            .map { AudioDeviceDescription(type = it.type) }
+    } catch (_: SecurityException) {
+        // Some platform builds restrict device inspection; fail closed as unknown route.
+        emptyList()
     }
 
     private val deviceCallback = object : AudioDeviceCallback() {
