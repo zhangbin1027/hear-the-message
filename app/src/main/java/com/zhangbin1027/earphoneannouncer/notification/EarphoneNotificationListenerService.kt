@@ -33,16 +33,19 @@ class EarphoneNotificationListenerService : NotificationListenerService() {
     private val startupBuffer = NotificationStartupBuffer()
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val mainHandler = Handler(Looper.getMainLooper())
-    private var connected = false
     private var rebindAttempts = 0
     private var disconnectedAtMs: Long? = null
 
+    /** Single source of truth for the bound state is the process-wide diagnostics snapshot. */
+    private fun isListenerConnected(): Boolean =
+        AnnouncementDiagnostics.snapshot().listenerConnected
+
     private val rebindRunnable = object : Runnable {
         override fun run() {
-            if (connected) return
+            if (isListenerConnected()) return
             if (!ListenerBinding.isAccessGranted(this@EarphoneNotificationListenerService)) return
             ListenerBinding.requestRebind(this@EarphoneNotificationListenerService, force = true)
-            if (connected) return
+            if (isListenerConnected()) return
             val delayMs = ListenerRebindPolicy.retryDelayMs(rebindAttempts)
             rebindAttempts += 1
             mainHandler.postDelayed(this, delayMs)
@@ -51,7 +54,6 @@ class EarphoneNotificationListenerService : NotificationListenerService() {
 
     override fun onCreate() {
         super.onCreate()
-        connected = false
         AnnouncementDiagnostics.setListenerConnected(false)
         AnnouncementRuntime.acquire(this)
         AnnouncementRuntime.setOnTtsReadyCallback { drainStartupBuffer() }
@@ -81,7 +83,6 @@ class EarphoneNotificationListenerService : NotificationListenerService() {
 
     override fun onListenerConnected() {
         super.onListenerConnected()
-        connected = true
         rebindAttempts = 0
         mainHandler.removeCallbacks(rebindRunnable)
         AnnouncementDiagnostics.setListenerConnected(true)
@@ -106,7 +107,6 @@ class EarphoneNotificationListenerService : NotificationListenerService() {
 
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
-        connected = false
         disconnectedAtMs = SystemClock.elapsedRealtime()
         mainHandler.removeCallbacks(rebindRunnable)
         AnnouncementDiagnostics.setListenerConnected(false)
@@ -260,7 +260,6 @@ class EarphoneNotificationListenerService : NotificationListenerService() {
 
     override fun onDestroy() {
         mainHandler.removeCallbacksAndMessages(null)
-        connected = false
         AnnouncementDiagnostics.setListenerConnected(false)
         AnnouncementDiagnostics.record(DiagnosticCode.LISTENER_DESTROYED, packageName)
         AnnouncementRuntime.setOnTtsReadyCallback(null)

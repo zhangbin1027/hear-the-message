@@ -70,6 +70,21 @@ object NotificationParser {
     const val WECHAT_PACKAGE = "com.tencent.mm"
     const val WECHAT_FALLBACK_SENDER = "微信"
 
+    /** Hard cap per notification text field before any regex runs (guards against pathological input). */
+    const val MAX_FIELD_CHARS = 4_096
+
+    /** Display names (sender / group) are capped so a malformed huge title can never be spoken whole. */
+    const val MAX_SENDER_CHARS = 64
+
+    /** In-memory content cap; spoken content is further limited to 40 chars by the decision layer. */
+    const val MAX_CONTENT_CHARS = 2_000
+
+    /** Detail lines inspected when recovering summary content. */
+    const val MAX_DETAIL_LINES = 20
+
+    private val CONTROL_CHARS = Regex("[\\u0000-\\u001F\\u007F\\u200B-\\u200F\\u202A-\\u202E\\u2060-\\u2064]")
+    private val WHITESPACE_RUN = Regex("\\s+")
+
     private val mergedCountPattern = Regex("^\\s*(?:\\[)?(\\d{1,4})\\s*条(?:\\])?")
     private val senderContentPattern = Regex("^\\s*([^:：\\r\\n]{1,80})\\s*[:：]\\s*(.+)$", RegexOption.DOT_MATCHES_ALL)
 
@@ -84,6 +99,8 @@ object NotificationParser {
     )
     private val trailingMarkerPattern = Regex("(?:\\s*\\[[^\\]\\r\\n]{1,20}\\])+\\s*$")
 
+    private const val SUMMARY_MARKER = "发来"
+
     private data class Candidate(val value: String, val source: ParseSource)
 
     private data class BodySender(
@@ -93,7 +110,15 @@ object NotificationParser {
         val format: String,
     )
 
-    fun parse(snapshot: NotificationSnapshot): ParsedNotification? {
+    /**
+     * Robust entry point: malformed or hostile fields never throw out of the parser and never
+     * produce an unbounded sender/content. Unexpected failures degrade to null (the caller
+     * records EXTRAS_MISSING and skips), never a crash of the listener service.
+     */
+    fun parse(snapshot: NotificationSnapshot): ParsedNotification? =
+        runCatching { parseInternal(snapshot)?.hardened() }.getOrNull()
+
+    private fun parseInternal(snapshot: NotificationSnapshot): ParsedNotification? {
         if (snapshot.packageName.isBlank()) return null
         return if (snapshot.packageName == WECHAT_PACKAGE) {
             parseWechat(snapshot)
@@ -101,6 +126,14 @@ object NotificationParser {
             parseGeneric(snapshot)
         }
     }
+
+    /** Bounds and normalises every parsed field so downstream code only sees sane values. */
+    private fun ParsedNotification.hardened(): ParsedNotification = copy(
+        sender = sender?.let(::normalizeName)?.takeIf { it.isNotBlank() },
+        groupName = groupName?.let(::normalizeName)?.takeIf { it.isNotBlank() },
+        content = content?.take(MAX_CONTENT_CHARS)?.takeIf { it.isNotBlank() },
+        title = title?.take(MAX_FIELD_CHARS),
+    )
 
     private fun parseWechat(snapshot: NotificationSnapshot): ParsedNotification? {
         val attempts = mutableListOf<ParseAttempt>()
@@ -122,10 +155,12 @@ object NotificationParser {
             (conversationTitle.isNotBlank() && title.isNotBlank() && !isWechatAppTitle(title))
 
         if (explicitGroup) {
-            val groupName = firstNonBlank(
-                conversationTitle,
-                title.takeIf { !isWechatAppTitle(it) },
-                subText.takeIf { !isExplicitGroupSubText(it) && !isWechatAppTitle(it) },
+            val groupName = normalizeName(
+                firstNonBlank(
+                    conversationTitle,
+                    title.takeIf { !isWechatAppTitle(it) },
+                    subText.takeIf { !isExplicitGroupSubText(it) && !isWechatAppTitle(it) },
+                ),
             )
             val groupNameSource = when {
                 conversationTitle.isNotBlank() -> ParseSource.EXTRA_CONVERSATION_TITLE
@@ -311,6 +346,9 @@ object NotificationParser {
             attempts += ParseAttempt(source.fieldName, "miss=empty")
             return null
         }
+        // Cheap guard before the summary regex: no marker word, no match. Also keeps
+        // pathological bracket/space runs from ever reaching the backtracking pattern.
+        if (!text.contains(SUMMARY_MARKER)) return null
         val parsed = parseSummaryBody(text, source) ?: return null
         attempts += ParseAttempt(source.fieldName, "hit(${parsed.format})")
         return parsed
@@ -379,7 +417,7 @@ object NotificationParser {
         if (message.isNotBlank() &&
             message != senderHint &&
             !isWechatAppTitle(message) &&
-            bodySummarySenderPattern.find(message) == null &&
+            (!message.contains(SUMMARY_MARKER) || bodySummarySenderPattern.find(message) == null) &&
             !isExplicitGroupSubText(message)
         ) {
             return message
@@ -391,7 +429,7 @@ object NotificationParser {
         val text = raw.clean()
         if (text.isBlank()) return null
         val pieces = mutableListOf<String>()
-        text.split('\n', '\r').forEach { rawLine ->
+        text.split('\n', '\r').take(MAX_DETAIL_LINES).forEach { rawLine ->
             val line = rawLine.trim()
             if (line.isEmpty()) return@forEach
             if (bodySummarySenderPattern.find(line) != null) return@forEach
@@ -403,11 +441,12 @@ object NotificationParser {
             val piece = if (colon != null) colon.content.orEmpty() else line
             if (piece.isNotBlank()) pieces += piece
         }
-        return pieces.joinToString("；").takeIf { it.isNotBlank() }
+        return pieces.joinToString("；").take(MAX_CONTENT_CHARS).takeIf { it.isNotBlank() }
     }
 
     private fun sanitizeSender(raw: String?): String? {
-        val cleaned = raw.clean().replace(trailingMarkerPattern, "").trim()
+        // Bound before the trailing-marker regex; the final name is capped far below this.
+        val cleaned = raw.clean().take(MAX_SENDER_CHARS * 4).replace(trailingMarkerPattern, "").trim()
         if (cleaned.isBlank()) return null
         if (isWechatAppTitle(cleaned)) return null
         if (isExplicitGroupSubText(cleaned)) return null
@@ -498,5 +537,11 @@ object NotificationParser {
         return values.firstOrNull { !it.isNullOrBlank() }?.trim().orEmpty()
     }
 
-    private fun String?.clean(): String = this?.trim().orEmpty()
+    private fun String?.clean(): String = this?.trim().orEmpty().take(MAX_FIELD_CHARS)
+
+    /** Collapses control/zero-width characters and whitespace runs, then caps the display name. */
+    private fun normalizeName(raw: String): String {
+        val cleaned = raw.replace(CONTROL_CHARS, " ").replace(WHITESPACE_RUN, " ").trim()
+        return cleaned.take(MAX_SENDER_CHARS).trim()
+    }
 }

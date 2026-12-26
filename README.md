@@ -2,7 +2,7 @@
 
 安卓小工具：手机连接蓝牙耳机或有线耳机时，收到勾选 App 的通知自动语音播报来源（如微信是谁发的消息），不用掏手机看。
 
-当前版本：**1.3.0**（`versionCode 12`）· 包名 `com.zhangbin1027.earphoneannouncer` · Kotlin + Compose · minSdk 29（Android 10+）
+当前版本：**1.3.1**（`versionCode 13`）· 包名 `com.zhangbin1027.earphoneannouncer` · Kotlin + Compose · minSdk 29（Android 10+）
 
 ## 功能
 
@@ -20,12 +20,12 @@
 
 ## 安装到手机
 
-Release 包由本地密钥签名，APK 文件名为 `earphone-announcer-1.3.0-release.apk`（构建产物在 `app/build/outputs/apk/release/app-release.apk`）。
+Release 包由本地密钥签名，APK 文件名为 `earphone-announcer-1.3.1-release.apk`（构建产物在 `app/build/outputs/apk/release/app-release.apk`）。
 
 ### 方式 A：adb 一条命令
 
 ```bash
-adb install -r earphone-announcer-1.3.0-release.apk
+adb install -r earphone-announcer-1.3.1-release.apk
 ```
 
 （手机需开启「开发者选项 → USB 调试」，首次连接在手机上允许调试授权。`-r` 表示覆盖安装，保留设置。）
@@ -134,6 +134,8 @@ apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
 权限清单应只有：`QUERY_ALL_PACKAGES`、`RECEIVE_BOOT_COMPLETED`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_SPECIAL_USE`、`POST_NOTIFICATIONS` 及 AndroidX 自动生成的 `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`，**不含 `INTERNET` 或任何网络权限**。
 
 ## 状态与文档
+
+版本 1.3.1（`versionCode 13`）为决策链真值表、状态单一来源与解析健壮性加固（不改功能口径，不新增权限）：① 决策链真值表单测 `DecisionChainTruthTableTest`——47 行完整决策链（总开关、无耳机开关×路由、系统勿扰/免打扰时段、应用模式、黑白名单、群聊规则、冷却、无效/摘要/降级）逐行断言播/提示音/不播与诊断码，另含去重 3 行、合并窗口 4 行与 9 行安全不变量（开关关扬声器必拦、扬声器只播发送人、未知路由不猜、名单不被外放绕过）；真值表暴露并修正一处交互缺陷：群聊「只播发送人」不再把「仅提示音」模式变成语音（SOUND_ONLY 始终只响提示音）。② 状态单一来源：新增 `AnnouncementSettingsState`（进程内唯一设置快照，原子替换），运行时主开关/无耳机开关、协调器的 8 个设置副本字段、TTS 的开关提供者统一读它；应用勾选/模式由运行时单一持有经 provider 供协调器读取；监听连接状态收敛到诊断快照（删除服务内 `connected` 副本）。行为不变。③ 解析健壮性：字段 4096 字上限、发送人/群名清洗（控制字符/零宽字符/换行归一 + 64 字上限）、正文 2000 字上限、详情行 20 行上限、摘要正则前置标记词守卫与 `runCatching` 兜底；新增 16 项健壮性单测（空/空白、异常冒号格式、超长、特殊字符/孤立代理、病态括号串、400 例随机模糊输入）。
 
 版本 1.3.0（`versionCode 12`）交付 三个功能（入口按设计：应用页 →「发送人黑白名单」「群聊规则」二级页；播报页 →「合并播报」开关）：① 发送人黑白名单——可添加/删除发送人名字，黑名单（名单内不播）/白名单（只播名单内）二选一，默认关；按通知显示名匹配（群聊按发送人，解析不到按群名），名字只存本机 DataStore，诊断日志只记命中类型不记名字；② 群聊规则——群消息播报开关（关闭后群消息一律不播）、仅@我时播（只能识别通知文本里的「@我」/「有人@我」，读不到微信昵称，@昵称可能漏判；读不到正文时按正常群消息播报并如实说明，不假装过滤）、群聊只播发送人（群消息强制只报发送人，不读内容）；群聊依据通知会话标题/群名解析，解析不到按普通消息处理；③ 合并播报——默认关；开启后从第一条起 5 秒窗口内最多 5 条合并一句（如「微信3条新消息来自张三、李四」），窗口内 1 条约 1.2 秒后按原样正常播报，合并句只报来源与发送人、不播正文（扬声器同样）；纯本地、不新增权限、通知正文不落盘、现有设置不丢。
 

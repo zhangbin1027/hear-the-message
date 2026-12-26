@@ -22,8 +22,8 @@ android {
         applicationId = "com.zhangbin1027.earphoneannouncer"
         minSdk = 29
         targetSdk = 35
-        versionCode = 12
-        versionName = "1.3.0"
+        versionCode = 13
+        versionName = "1.3.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
