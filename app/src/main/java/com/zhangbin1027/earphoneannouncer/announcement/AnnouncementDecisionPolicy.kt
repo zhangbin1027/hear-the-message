@@ -1,5 +1,6 @@
 package com.zhangbin1027.earphoneannouncer.announcement
 
+import com.zhangbin1027.earphoneannouncer.audio.AudioRoute
 import com.zhangbin1027.earphoneannouncer.audio.EarphoneConnection
 import com.zhangbin1027.earphoneannouncer.notification.NotificationParser
 import com.zhangbin1027.earphoneannouncer.notification.ParsedNotification
@@ -26,10 +27,16 @@ data class QuietHours(
 }
 
 sealed interface AnnouncementDecision {
-    data class Speak(val request: SpeechRequest) : AnnouncementDecision
+    data class Speak(
+        val request: SpeechRequest,
+        val viaSpeaker: Boolean = false,
+    ) : AnnouncementDecision
 
     /** Local chime only. No notification text is turned into speech or stored. */
-    data class Chime(val sender: String) : AnnouncementDecision
+    data class Chime(
+        val sender: String,
+        val viaSpeaker: Boolean = false,
+    ) : AnnouncementDecision
 
     enum class SkipReason {
         DISABLED,
@@ -37,12 +44,20 @@ sealed interface AnnouncementDecision {
         QUIET_HOURS,
         COOLDOWN,
         INVALID_NOTIFICATION,
+        UNKNOWN_ROUTE,
+        SYSTEM_DND,
     }
 
     data class Skip(val reason: SkipReason) : AnnouncementDecision
 }
 
-/** Pure decision layer. It does not access Android services or persist notification content. */
+/**
+ * Pure decision layer. It does not access Android services or persist notification content.
+ * Output gating is driven by the real [AudioRoute] (not just a cached connection flag): when
+ * [allowSpeakerWhenNoEarphone] is off, any speaker route is blocked even if a headset is
+ * connected but audio is routed elsewhere; when it is on, speaker output degrades to
+ * sender-only while master switch, quiet hours, cooldown and app selection still apply.
+ */
 object AnnouncementDecisionPolicy {
     fun isQuietTime(nowMinute: Int, quietHours: QuietHours): Boolean {
         require(nowMinute in 0 until QuietHours.MINUTES_PER_DAY)
@@ -65,10 +80,13 @@ object AnnouncementDecisionPolicy {
         lastSpokenAtMs: Long?,
         cooldownMs: Long = com.zhangbin1027.earphoneannouncer.tts.DEFAULT_SAME_SENDER_COOLDOWN_MS,
         mode: AppAnnouncementMode = AppAnnouncementMode.SOURCE_ONLY,
+        allowSpeakerWhenNoEarphone: Boolean = false,
+        audioRoute: AudioRoute? = null,
+        systemDndActive: Boolean = false,
     ): AnnouncementDecision {
         if (!enabled) return AnnouncementDecision.Skip(AnnouncementDecision.SkipReason.DISABLED)
-        if (earphoneConnection == EarphoneConnection.NONE) {
-            return AnnouncementDecision.Skip(AnnouncementDecision.SkipReason.NO_EARPHONE)
+        if (systemDndActive) {
+            return AnnouncementDecision.Skip(AnnouncementDecision.SkipReason.SYSTEM_DND)
         }
         if (isQuietTime(nowMinute, quietHours)) {
             return AnnouncementDecision.Skip(AnnouncementDecision.SkipReason.QUIET_HOURS)
@@ -83,9 +101,28 @@ object AnnouncementDecisionPolicy {
             return AnnouncementDecision.Skip(AnnouncementDecision.SkipReason.COOLDOWN)
         }
 
+        if (audioRoute?.isUnknown == true) {
+            return AnnouncementDecision.Skip(AnnouncementDecision.SkipReason.UNKNOWN_ROUTE)
+        }
+        val headsetRoute = audioRoute?.isHeadset == true ||
+            (audioRoute == null && earphoneConnection != EarphoneConnection.NONE)
+        if (!allowSpeakerWhenNoEarphone && !headsetRoute) {
+            return AnnouncementDecision.Skip(AnnouncementDecision.SkipReason.NO_EARPHONE)
+        }
+
+        val viaSpeaker = audioRoute?.isSpeaker == true ||
+            (audioRoute == null && earphoneConnection == EarphoneConnection.NONE)
+        // Speaker playback is audible to bystanders: degrade SOURCE_AND_CONTENT to sender only.
+        // SOUND_ONLY stays a chime (no utterance text at all).
+        val effectiveMode = if (viaSpeaker && mode == AppAnnouncementMode.SOURCE_AND_CONTENT) {
+            AppAnnouncementMode.SOURCE_ONLY
+        } else {
+            mode
+        }
+
         // SOUND_ONLY never builds an utterance, so the message body cannot leak into TTS or logs.
-        if (mode == AppAnnouncementMode.SOUND_ONLY) {
-            return AnnouncementDecision.Chime(sender = source)
+        if (effectiveMode == AppAnnouncementMode.SOUND_ONLY) {
+            return AnnouncementDecision.Chime(sender = source, viaSpeaker = viaSpeaker)
         }
 
         val isWechat = notification.packageName == NotificationParser.WECHAT_PACKAGE
@@ -93,7 +130,8 @@ object AnnouncementDecisionPolicy {
             // Sender could not be parsed: still announce a generic prompt, never the body.
             val utterance = if (isWechat) "微信发来消息" else "$source 发来消息"
             return AnnouncementDecision.Speak(
-                SpeechRequest(sender = source, utterance = utterance),
+                request = SpeechRequest(sender = source, utterance = utterance),
+                viaSpeaker = viaSpeaker,
             )
         }
 
@@ -102,7 +140,7 @@ object AnnouncementDecisionPolicy {
         } else {
             "发来消息"
         }
-        val content = if (mode == AppAnnouncementMode.SOURCE_AND_CONTENT) {
+        val content = if (effectiveMode == AppAnnouncementMode.SOURCE_AND_CONTENT) {
             notification.content
                 ?.trim()
                 ?.takeIf { it.isNotBlank() }
@@ -112,7 +150,8 @@ object AnnouncementDecisionPolicy {
         }
         val utterance = if (content == null) "$source $suffix" else "$source $suffix，$content"
         return AnnouncementDecision.Speak(
-            SpeechRequest(sender = source, utterance = utterance),
+            request = SpeechRequest(sender = source, utterance = utterance),
+            viaSpeaker = viaSpeaker,
         )
     }
 }

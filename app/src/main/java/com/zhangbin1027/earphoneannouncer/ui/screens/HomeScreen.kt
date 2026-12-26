@@ -16,8 +16,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -26,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,6 +44,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zhangbin1027.earphoneannouncer.R
+import com.zhangbin1027.earphoneannouncer.audio.AudioRoute
 import com.zhangbin1027.earphoneannouncer.audio.EarphoneConnection
 import com.zhangbin1027.earphoneannouncer.settings.AnnouncementSettings
 import com.zhangbin1027.earphoneannouncer.settings.AnnouncementSettingsRepository
@@ -71,12 +75,15 @@ internal fun HomeScreen(
     settings: AnnouncementSettings?,
     appSettings: AppAnnouncementSettings?,
     connection: EarphoneConnection,
+    audioRoute: AudioRoute,
     permissionSnapshot: PermissionSnapshot,
     onOpenApps: () -> Unit,
     onOpenPermissions: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    var showSpeakerConfirm by rememberSaveable { mutableStateOf(false) }
+    val allowSpeaker = settings?.allowSpeakerWhenNoEarphone ?: false
     val previewSpeaker = remember { PreviewSpeaker(context) }
     DisposableEffect(Unit) {
         onDispose { previewSpeaker.close() }
@@ -118,7 +125,12 @@ internal fun HomeScreen(
             }
         }
         item(key = "home-status") {
-            StatusCard(connection = connection, badge = badge)
+            StatusCard(
+                connection = connection,
+                audioRoute = audioRoute,
+                allowSpeaker = allowSpeaker,
+                badge = badge,
+            )
         }
         item(key = "home-controls") {
             GlassCard(contentPadding = PaddingValues(horizontal = 18.dp, vertical = 6.dp)) {
@@ -154,6 +166,48 @@ internal fun HomeScreen(
                     )
                 }
                 GlassRowDivider()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = "不连接耳机也能播报",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = GlassPalette.Ink,
+                        )
+                        Text(
+                            text = if (allowSpeaker) {
+                                "已开启：无耳机时走扬声器外放，仅播发送人"
+                            } else {
+                                "默认关闭：无耳机时静默，开启需二次确认"
+                            },
+                            fontSize = 12.sp,
+                            color = GlassPalette.SecondaryText,
+                        )
+                    }
+                    Switch(
+                        checked = allowSpeaker,
+                        enabled = settings != null,
+                        onCheckedChange = { checked ->
+                            if (checked) {
+                                showSpeakerConfirm = true
+                            } else {
+                                scope.launchSettingWrite {
+                                    settingsRepository.setAllowSpeakerWhenNoEarphone(false)
+                                }
+                            }
+                        },
+                        colors = glassSwitchColors(),
+                    )
+                }
+                GlassRowDivider()
                 HomeLinkRow(
                     title = "已开启应用数",
                     subtitle = if (selectedCount != null) "管理已勾选的应用" else "读取中…",
@@ -175,6 +229,36 @@ internal fun HomeScreen(
                 onPreview = { rate -> previewSpeaker.speak(PREVIEW_SENTENCE, rate) },
             )
         }
+    }
+    if (showSpeakerConfirm) {
+        AlertDialog(
+            onDismissRequest = { showSpeakerConfirm = false },
+            title = { Text(text = "确认使用扬声器外放？") },
+            text = {
+                Text(
+                    text = "未连接耳机时，通知将通过手机扬声器外放，旁人可能听见发送人。" +
+                        "为保护隐私，此时只播发送人，不播消息内容；仍受总开关、免打扰、冷却和已勾选应用约束。" +
+                        "连接耳机后仍优先走耳机。",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showSpeakerConfirm = false
+                        scope.launchSettingWrite {
+                            settingsRepository.setAllowSpeakerWhenNoEarphone(true)
+                        }
+                    },
+                ) {
+                    Text(text = "确认开启")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSpeakerConfirm = false }) {
+                    Text(text = "取消")
+                }
+            },
+        )
     }
 }
 
@@ -241,6 +325,8 @@ private fun PermissionBannerCard(
 @Composable
 private fun StatusCard(
     connection: EarphoneConnection,
+    audioRoute: AudioRoute,
+    allowSpeaker: Boolean,
     badge: AnnouncementBadge?,
 ) {
     GlassCard(contentPadding = PaddingValues(horizontal = 20.dp, vertical = 24.dp)) {
@@ -300,7 +386,23 @@ private fun StatusCard(
                 color = GlassPalette.Ink,
             )
             Text(
-                text = "来消息时只在耳机里播报，手机外放不会出声",
+                text = "当前输出路由：${audioRoute.displayName}",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (audioRoute.isUnknown || (!audioRoute.isHeadset && !allowSpeaker)) {
+                    GlassPalette.WarningText
+                } else {
+                    GlassPalette.SecondaryText
+                },
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                text = when {
+                    audioRoute.isHeadset -> "来消息时只在耳机里播报，手机外放不会出声"
+                    audioRoute.isUnknown -> "无法确认输出路由，暂不播报，避免误外放"
+                    allowSpeaker -> "无耳机时走扬声器外放，仅播发送人；旁人可能听见"
+                    else -> "未连接耳机且未允许外放，来消息时静默"
+                },
                 fontSize = 13.sp,
                 color = GlassPalette.SecondaryText,
                 textAlign = TextAlign.Center,

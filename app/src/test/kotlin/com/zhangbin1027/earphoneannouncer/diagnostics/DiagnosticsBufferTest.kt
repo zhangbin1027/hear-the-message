@@ -72,8 +72,10 @@ class DiagnosticsBufferTest {
         buffer.setLastAudioFocusResult(0)
         buffer.setLastUtteranceStage("error:3")
         buffer.setLastChimeResult(false)
+        buffer.setAudioRoute("扬声器（未连接耳机）")
 
         val state = buffer.state
+        assertEquals("扬声器（未连接耳机）", state.audioRoute)
         assertFalse(state.ttsReady)
         assertFalse(state.ttsLanguageOk)
         assertEquals(3, state.ttsInitAttempts)
@@ -96,6 +98,10 @@ class DiagnosticsBufferTest {
         assertEquals(
             DiagnosticCode.SKIPPED_QUIET_HOURS,
             AnnouncementDecision.SkipReason.QUIET_HOURS.toDiagnosticCode(),
+        )
+        assertEquals(
+            DiagnosticCode.SKIPPED_SYSTEM_DND,
+            AnnouncementDecision.SkipReason.SYSTEM_DND.toDiagnosticCode(),
         )
         assertEquals(
             DiagnosticCode.SKIPPED_COOLDOWN,
@@ -135,6 +141,7 @@ class DiagnosticsBufferTest {
         assertTrue(summary.contains("初始化尝试=2"))
         assertTrue(summary.contains("音频焦点被拒"))
         assertTrue(summary.contains("通知监听已断开"))
+        assertTrue(summary.contains("当前输出路由"))
         assertFalse(summary.contains("com.example.secret"))
     }
 

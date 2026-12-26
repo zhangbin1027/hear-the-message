@@ -1,5 +1,6 @@
 package com.zhangbin1027.earphoneannouncer.announcement
 
+import android.app.NotificationManager
 import android.content.Context
 import android.media.AudioManager
 import com.zhangbin1027.earphoneannouncer.audio.EarphoneStateMonitor
@@ -30,6 +31,8 @@ object AnnouncementRuntime {
     private var settingsScope: CoroutineScope? = null
     private var settingsJob: Job? = null
     private var appSettings = AppAnnouncementSettings()
+    @Volatile
+    private var allowSpeakerWhenNoEarphone = false
 
     @Synchronized
     fun acquire(context: Context) {
@@ -45,8 +48,21 @@ object AnnouncementRuntime {
                 onSpeechStarted = { request, timestampMs ->
                     createdCoordinator?.recordSpeechStarted(request.sender, timestampMs)
                 },
+                earphoneRoute = createdMonitor.route,
+                allowSpeakerWhenNoEarphone = { allowSpeakerWhenNoEarphone },
             )
-            createdCoordinator = AnnouncementCoordinator(createdMonitor.state, tts)
+            val notificationManager = context.applicationContext
+                .getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            createdCoordinator = AnnouncementCoordinator(
+                earphoneState = createdMonitor.state,
+                ttsEngine = tts,
+                audioRoute = createdMonitor.route,
+                systemDndActive = {
+                    val filter = runCatching { notificationManager.currentInterruptionFilter }
+                        .getOrDefault(NotificationManager.INTERRUPTION_FILTER_ALL)
+                    SystemDndPolicy.isDndActive(filter)
+                },
+            )
             createdCoordinator.applyAppAnnouncementSettings(appSettings)
             monitor = createdMonitor
             coordinator = createdCoordinator
@@ -63,6 +79,7 @@ object AnnouncementRuntime {
                         true
                     }
                     .collectLatest { settings ->
+                        allowSpeakerWhenNoEarphone = settings.allowSpeakerWhenNoEarphone
                         coordinator?.applySettings(settings)
                     }
             }

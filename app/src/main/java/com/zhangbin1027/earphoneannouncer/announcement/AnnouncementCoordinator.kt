@@ -1,6 +1,8 @@
 package com.zhangbin1027.earphoneannouncer.announcement
 
 import android.os.SystemClock
+import com.zhangbin1027.earphoneannouncer.audio.AudioRoute
+import com.zhangbin1027.earphoneannouncer.audio.AudioRouteKind
 import com.zhangbin1027.earphoneannouncer.audio.EarphoneConnection
 import com.zhangbin1027.earphoneannouncer.diagnostics.AnnouncementDiagnostics
 import com.zhangbin1027.earphoneannouncer.diagnostics.DiagnosticCode
@@ -22,8 +24,11 @@ class AnnouncementCoordinator(
     private val ttsEngine: TtsSpeechEngine,
     private val nowMs: () -> Long = { SystemClock.elapsedRealtime() },
     private val nowMinute: () -> Int = { LocalTime.now().toSecondOfDay() / 60 },
+    private val audioRoute: StateFlow<AudioRoute>? = null,
+    private val systemDndActive: () -> Boolean = { false },
 ) : Closeable {
     private var enabled = false
+    private var allowSpeakerWhenNoEarphone = false
     private var quietHours = QuietHours(
         startMinute = AnnouncementSettingsPolicy.DEFAULT_QUIET_START_MINUTE,
         endMinute = AnnouncementSettingsPolicy.DEFAULT_QUIET_END_MINUTE,
@@ -55,6 +60,8 @@ class AnnouncementCoordinator(
         ttsEngine.setSpeechRate(sanitized.speechRate)
         setQuietHours(sanitized.quietHours)
         setCooldownMs(sanitized.cooldownMs)
+        allowSpeakerWhenNoEarphone = sanitized.allowSpeakerWhenNoEarphone
+        ttsEngine.setAllowSpeaker(allowSpeakerWhenNoEarphone)
     }
 
     /** Makes the persisted three-way mode effective in the decision layer. */
@@ -71,6 +78,10 @@ class AnnouncementCoordinator(
         val bypassQueue = com.zhangbin1027.earphoneannouncer.tts.SpeechQueuePolicy
             .shouldBypassQueue(decisionDelayMs)
         val mode = appModes[notification.packageName] ?: AppAnnouncementMode.SOURCE_ONLY
+        val route = audioRoute?.value
+        val currentRoute = route?.displayName
+        if (currentRoute != null) AnnouncementDiagnostics.setAudioRoute(currentRoute)
+        val dndActive = systemDndActive()
         val decision = AnnouncementDecisionPolicy.decide(
             notification = notification,
             earphoneConnection = earphoneState.value,
@@ -81,6 +92,9 @@ class AnnouncementCoordinator(
             lastSpokenAtMs = lastSpokenAtMs[notification.sender ?: notification.groupName],
             cooldownMs = cooldownMs,
             mode = mode,
+            allowSpeakerWhenNoEarphone = allowSpeakerWhenNoEarphone,
+            audioRoute = route,
+            systemDndActive = dndActive,
         )
         val contentLength = notification.content?.trim()?.takeIf { it.isNotBlank() }?.length ?: 0
         val decisionDetail = buildString {
@@ -90,9 +104,13 @@ class AnnouncementCoordinator(
             append(" content=").append(if (contentLength > 0) "present(len=$contentLength)" else "empty")
             append(" delayMs=").append(decisionDelayMs)
             append(" bypassQueue=").append(bypassQueue)
+            append(" route=").append(route?.kind?.name ?: "inferred")
+            append(" connection=").append(earphoneState.value.name)
+            append(" allowSpeaker=").append(allowSpeakerWhenNoEarphone)
+            append(" systemDnd=").append(dndActive)
             when (decision) {
-                is AnnouncementDecision.Speak -> append(" decision=SPEAK")
-                is AnnouncementDecision.Chime -> append(" decision=CHIME")
+                is AnnouncementDecision.Speak -> append(" decision=SPEAK viaSpeaker=").append(decision.viaSpeaker)
+                is AnnouncementDecision.Chime -> append(" decision=CHIME viaSpeaker=").append(decision.viaSpeaker)
                 is AnnouncementDecision.Skip -> append(" decision=SKIP reason=").append(decision.reason.name)
             }
         }
@@ -104,31 +122,61 @@ class AnnouncementCoordinator(
             )
         }
         when (decision) {
-            is AnnouncementDecision.Speak -> ttsEngine.enqueue(
-                request = decision.request,
-                nowMs = timestamp,
-                packageName = notification.packageName,
-                arrivedAtMs = arrivedAtMs,
-                bypassQueue = bypassQueue,
-            ) { admission ->
-                val detail = if (admission == SpeechAdmission.ACCEPT) {
-                    notification.packageName
-                } else {
-                    "${notification.packageName} admission=$admission"
+            is AnnouncementDecision.Speak -> {
+                if (decision.viaSpeaker) {
+                    AnnouncementDiagnostics.record(
+                        DiagnosticCode.SPEAKER_FALLBACK,
+                        "${notification.packageName} route=SPEAKER senderOnly=true",
+                    )
                 }
-                AnnouncementDiagnostics.record(admission.toDiagnosticCode(), detail)
+                ttsEngine.enqueue(
+                    request = decision.request,
+                    nowMs = timestamp,
+                    packageName = notification.packageName,
+                    arrivedAtMs = arrivedAtMs,
+                    bypassQueue = bypassQueue,
+                ) { admission ->
+                    val detail = if (admission == SpeechAdmission.ACCEPT) {
+                        notification.packageName
+                    } else {
+                        "${notification.packageName} admission=$admission"
+                    }
+                    AnnouncementDiagnostics.record(admission.toDiagnosticCode(), detail)
+                }
             }
-            is AnnouncementDecision.Chime -> ttsEngine.playChime(
-                onStarted = {
-                    // A chime counts as a spoken event, so the same-sender cooldown still applies.
-                    recordSpeechStarted(decision.sender, timestamp)
-                },
-                onResult = { started -> AnnouncementDiagnostics.setLastChimeResult(started) },
-            )
-            is AnnouncementDecision.Skip -> AnnouncementDiagnostics.record(
-                decision.reason.toDiagnosticCode(),
-                "${notification.packageName} reason=${decision.reason.name}",
-            )
+            is AnnouncementDecision.Chime -> {
+                if (decision.viaSpeaker) {
+                    AnnouncementDiagnostics.record(
+                        DiagnosticCode.SPEAKER_FALLBACK,
+                        "${notification.packageName} route=SPEAKER chime=true",
+                    )
+                }
+                ttsEngine.playChime(
+                    onStarted = {
+                        // A chime counts as a spoken event, so the same-sender cooldown still applies.
+                        recordSpeechStarted(decision.sender, timestamp)
+                    },
+                    onResult = { started -> AnnouncementDiagnostics.setLastChimeResult(started) },
+                )
+            }
+            is AnnouncementDecision.Skip -> {
+                val code = if (
+                    decision.reason == AnnouncementDecision.SkipReason.NO_EARPHONE &&
+                    route?.kind == AudioRouteKind.SPEAKER
+                ) {
+                    DiagnosticCode.SKIPPED_SPEAKER_BLOCKED
+                } else {
+                    decision.reason.toDiagnosticCode()
+                }
+                AnnouncementDiagnostics.record(
+                    code,
+                    "${notification.packageName} reason=${decision.reason.name} " +
+                        "route=${route?.kind?.name ?: "inferred"} " +
+                        "connection=${earphoneState.value.name} " +
+                        "allowSpeaker=$allowSpeakerWhenNoEarphone " +
+                        "systemDnd=$dndActive",
+                )
+            }
         }
     }
 
