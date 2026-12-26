@@ -137,11 +137,13 @@ object AnnouncementDecisionPolicy {
 
         val viaSpeaker = audioRoute?.isSpeaker == true ||
             (audioRoute == null && earphoneConnection == EarphoneConnection.NONE)
-        // Group rule "sender only" forces SOURCE_ONLY for group messages, even when the app
-        // mode is SOURCE_AND_CONTENT. Speaker playback is audible to bystanders: degrade
-        // SOURCE_AND_CONTENT to sender only as well. SOUND_ONLY stays a chime.
+        // SOUND_ONLY never turns into speech (chime only, no content read), regardless of the
+        // group "sender only" rule. Otherwise: group "sender only" forces SOURCE_ONLY for group
+        // messages even when the app mode is SOURCE_AND_CONTENT, and speaker playback (audible
+        // to bystanders) degrades SOURCE_AND_CONTENT to sender only as well.
         val groupSenderOnly = notification.isGroup && groupChatRule.senderOnly
         val effectiveMode = when {
+            mode == AppAnnouncementMode.SOUND_ONLY -> AppAnnouncementMode.SOUND_ONLY
             groupSenderOnly -> AppAnnouncementMode.SOURCE_ONLY
             viaSpeaker && mode == AppAnnouncementMode.SOURCE_AND_CONTENT -> AppAnnouncementMode.SOURCE_ONLY
             else -> mode

@@ -11,11 +11,8 @@ import com.zhangbin1027.earphoneannouncer.diagnostics.DiagnosticCode
 import com.zhangbin1027.earphoneannouncer.diagnostics.toDiagnosticCode
 import com.zhangbin1027.earphoneannouncer.notification.ParsedNotification
 import com.zhangbin1027.earphoneannouncer.settings.AnnouncementSettings
-import com.zhangbin1027.earphoneannouncer.settings.AnnouncementSettingsPolicy
-import com.zhangbin1027.earphoneannouncer.settings.AppAnnouncementMode
+import com.zhangbin1027.earphoneannouncer.settings.AnnouncementSettingsState
 import com.zhangbin1027.earphoneannouncer.settings.AppAnnouncementSettings
-import com.zhangbin1027.earphoneannouncer.settings.GroupChatRule
-import com.zhangbin1027.earphoneannouncer.settings.SenderRuleMode
 import com.zhangbin1027.earphoneannouncer.tts.SpeechAdmission
 import com.zhangbin1027.earphoneannouncer.tts.SpeechRequest
 import com.zhangbin1027.earphoneannouncer.tts.TtsSpeechEngine
@@ -31,18 +28,11 @@ class AnnouncementCoordinator(
     private val nowMinute: () -> Int = { LocalTime.now().toSecondOfDay() / 60 },
     private val audioRoute: StateFlow<AudioRoute>? = null,
     private val systemDndActive: () -> Boolean = { false },
+    /** Single source of truth for announcement settings; shared with the runtime. */
+    private val settingsState: AnnouncementSettingsState = AnnouncementSettingsState(),
+    /** Single source of truth for per-app selection/modes; shared with the runtime. */
+    private val appSettingsProvider: () -> AppAnnouncementSettings = { AppAnnouncementSettings() },
 ) : Closeable {
-    private var enabled = false
-    private var allowSpeakerWhenNoEarphone = false
-    private var quietHours = QuietHours(
-        startMinute = AnnouncementSettingsPolicy.DEFAULT_QUIET_START_MINUTE,
-        endMinute = AnnouncementSettingsPolicy.DEFAULT_QUIET_END_MINUTE,
-    )
-    private var cooldownMs = AnnouncementSettingsPolicy.DEFAULT_COOLDOWN_MS
-    private var senderRuleMode = AnnouncementSettingsPolicy.DEFAULT_SENDER_RULE_MODE
-    private var senderList: Set<String> = emptySet()
-    private var groupChatRule = GroupChatRule()
-    private var mergeEnabled = AnnouncementSettingsPolicy.DEFAULT_MERGE_ANNOUNCEMENTS
     private val lastSpokenAtMs = mutableMapOf<String, Long>()
     private val deduplicator = NotificationDeduplicator()
     private val mergeBuffer = MergeAnnouncementBuffer()
@@ -58,38 +48,20 @@ class AnnouncementCoordinator(
         }
     }
 
-    /** Per-package modes are fed from the same DataStore flow as the package filter. */
-    @Volatile
-    private var appModes: Map<String, AppAnnouncementMode> = emptyMap()
-
-    fun setEnabled(value: Boolean) {
-        enabled = value
-        ttsEngine.setEnabled(value)
-    }
-
-    fun setQuietHours(value: QuietHours) {
-        quietHours = value
-    }
-
-    fun setCooldownMs(value: Long) {
-        cooldownMs = AnnouncementSettingsPolicy.sanitizeCooldownMs(value)
-        ttsEngine.setCooldownMs(cooldownMs)
-    }
-
+    /**
+     * Applies one settings snapshot atomically to the single source of truth and pushes the
+     * derived side effects into the TTS engine. Readers never see a half-applied snapshot.
+     */
     fun applySettings(settings: AnnouncementSettings) {
-        val sanitized = AnnouncementSettingsPolicy.sanitize(settings)
-        setEnabled(sanitized.enabled)
+        val mergeWasEnabled = settingsState.value.mergeAnnouncements
+        settingsState.update(settings)
+        val sanitized = settingsState.value
+        ttsEngine.setEnabled(sanitized.enabled)
         ttsEngine.setSpeechRate(sanitized.speechRate)
-        setQuietHours(sanitized.quietHours)
-        setCooldownMs(sanitized.cooldownMs)
-        allowSpeakerWhenNoEarphone = sanitized.allowSpeakerWhenNoEarphone
-        ttsEngine.setAllowSpeaker(allowSpeakerWhenNoEarphone)
+        ttsEngine.setCooldownMs(sanitized.cooldownMs)
+        ttsEngine.setAllowSpeaker(sanitized.allowSpeakerWhenNoEarphone)
         ttsEngine.setDuckMusic(sanitized.duckMusicWhileSpeaking)
-        senderRuleMode = sanitized.senderRuleMode
-        senderList = sanitized.senderList
-        groupChatRule = sanitized.groupChatRule
-        val mergeWasEnabled = mergeEnabled
-        mergeEnabled = sanitized.mergeAnnouncements
+        val mergeEnabled = sanitized.mergeAnnouncements
         if (!mergeEnabled && mergeBuffer.pendingCount > 0) {
             // Turning merge off must not swallow already-buffered announcements.
             mergeHandler.removeCallbacks(mergeTickRunnable)
@@ -97,11 +69,6 @@ class AnnouncementCoordinator(
         } else if (mergeWasEnabled && !mergeEnabled) {
             mergeHandler.removeCallbacks(mergeTickRunnable)
         }
-    }
-
-    /** Makes the persisted three-way mode effective in the decision layer. */
-    fun applyAppAnnouncementSettings(settings: AppAnnouncementSettings) {
-        appModes = settings.modes.toMap()
     }
 
     fun onNotification(
@@ -127,7 +94,8 @@ class AnnouncementCoordinator(
         }
         val bypassQueue = com.zhangbin1027.earphoneannouncer.tts.SpeechQueuePolicy
             .shouldBypassQueue(decisionDelayMs)
-        val mode = appModes[notification.packageName] ?: AppAnnouncementMode.SOURCE_ONLY
+        val settings = settingsState.value
+        val mode = appSettingsProvider().modeFor(notification.packageName)
         val route = audioRoute?.value
         val currentRoute = route?.displayName
         if (currentRoute != null) AnnouncementDiagnostics.setAudioRoute(currentRoute)
@@ -136,19 +104,19 @@ class AnnouncementCoordinator(
         val decision = AnnouncementDecisionPolicy.decide(
             notification = notification,
             earphoneConnection = earphoneState.value,
-            enabled = enabled,
+            enabled = settings.enabled,
             nowMinute = nowMinute(),
-            quietHours = quietHours,
+            quietHours = settings.quietHours,
             nowMs = timestamp,
             lastSpokenAtMs = lastSpokenAtMs[cooldownKey],
-            cooldownMs = cooldownMs,
+            cooldownMs = settings.cooldownMs,
             mode = mode,
-            allowSpeakerWhenNoEarphone = allowSpeakerWhenNoEarphone,
+            allowSpeakerWhenNoEarphone = settings.allowSpeakerWhenNoEarphone,
             audioRoute = route,
             systemDndActive = dndActive,
-            senderRuleMode = senderRuleMode,
-            senderList = senderList,
-            groupChatRule = groupChatRule,
+            senderRuleMode = settings.senderRuleMode,
+            senderList = settings.senderList,
+            groupChatRule = settings.groupChatRule,
         )
         val contentLength = notification.content?.trim()?.takeIf { it.isNotBlank() }?.length ?: 0
         val decisionDetail = buildString {
@@ -160,11 +128,11 @@ class AnnouncementCoordinator(
             append(" bypassQueue=").append(bypassQueue)
             append(" route=").append(route?.kind?.name ?: "inferred")
             append(" connection=").append(earphoneState.value.name)
-            append(" allowSpeaker=").append(allowSpeakerWhenNoEarphone)
+            append(" allowSpeaker=").append(settings.allowSpeakerWhenNoEarphone)
             append(" systemDnd=").append(dndActive)
-            append(" senderRule=").append(senderRuleMode.name)
+            append(" senderRule=").append(settings.senderRuleMode.name)
             append(" group=").append(notification.isGroup)
-            if (notification.isGroup && groupChatRule.mentionOnly) {
+            if (notification.isGroup && settings.groupChatRule.mentionOnly) {
                 append(" mention=").append(GroupMentionPolicy.detect(notification.content).name)
             }
             when (decision) {
@@ -188,7 +156,7 @@ class AnnouncementCoordinator(
                         "${notification.packageName} route=SPEAKER senderOnly=true",
                     )
                 }
-                if (mergeEnabled && !bypassQueue) {
+                if (settings.mergeAnnouncements && !bypassQueue) {
                     enqueueIntoMergeWindow(
                         packageName = notification.packageName,
                         request = decision.request,
@@ -237,7 +205,7 @@ class AnnouncementCoordinator(
                     "${notification.packageName} reason=${decision.reason.name} " +
                         "route=${route?.kind?.name ?: "inferred"} " +
                         "connection=${earphoneState.value.name} " +
-                        "allowSpeaker=$allowSpeakerWhenNoEarphone " +
+                        "allowSpeaker=${settings.allowSpeakerWhenNoEarphone} " +
                         "systemDnd=$dndActive",
                 )
             }
@@ -352,7 +320,7 @@ class AnnouncementCoordinator(
     private fun cleanupExpired(now: Long) {
         val iterator = lastSpokenAtMs.entries.iterator()
         while (iterator.hasNext()) {
-            if (now - iterator.next().value >= cooldownMs) iterator.remove()
+            if (now - iterator.next().value >= settingsState.value.cooldownMs) iterator.remove()
         }
     }
 
