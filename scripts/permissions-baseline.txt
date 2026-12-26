@@ -1,0 +1,9 @@
+# Exact permission set allowed in the debug/release APK (one name per line).
+# Any EXTRA permission in the built APK fails the gate; any MISSING baseline entry also fails.
+# Update this file only in a reviewed PR that explicitly justifies the change.
+android.permission.QUERY_ALL_PACKAGES
+android.permission.RECEIVE_BOOT_COMPLETED
+android.permission.FOREGROUND_SERVICE
+android.permission.FOREGROUND_SERVICE_SPECIAL_USE
+android.permission.POST_NOTIFICATIONS
+com.zhangbin1027.earphoneannouncer.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION

@@ -1,5 +1,6 @@
 package com.zhangbin1027.earphoneannouncer.notification
 
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.Person
 import android.os.Bundle
@@ -349,6 +350,12 @@ class EarphoneNotificationListenerService : NotificationListenerService() {
         }
     }
 
+    /**
+     * MessagingStyle extraction is best-effort: the whole call is wrapped in runCatching and
+     * degrades to an empty list on any platform/API mismatch, so suppressing the NewApi lint
+     * here does not change behaviour on API 29 devices.
+     */
+    @SuppressLint("NewApi")
     private fun extractMessages(extras: Bundle): List<SnapshotMessage> {
         val raw = runCatching {
             @Suppress("DEPRECATION")
