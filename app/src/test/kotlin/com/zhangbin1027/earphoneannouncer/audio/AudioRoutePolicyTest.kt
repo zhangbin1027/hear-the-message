@@ -1,6 +1,10 @@
 package com.zhangbin1027.earphoneannouncer.audio
 
 import android.media.AudioDeviceInfo
+import com.zhangbin1027.earphoneannouncer.announcement.AnnouncementDecision
+import com.zhangbin1027.earphoneannouncer.announcement.AnnouncementDecisionPolicy
+import com.zhangbin1027.earphoneannouncer.announcement.QuietHours
+import com.zhangbin1027.earphoneannouncer.notification.ParsedNotification
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -51,6 +55,45 @@ class AudioRoutePolicyTest {
         assertEquals(EarphoneConnection.NONE, route.connection)
         assertEquals("未知路由", route.displayName)
         assertTrue(route.isUnknown)
+    }
+
+    @Test
+    fun routedSpeakerWithConnectedBluetoothOutput_isSpeakerAndBlocksWhenSwitchOff() {
+        // Real routing (getDevicesForAttributes) selects the speaker while a Bluetooth headset
+        // remains in the available output list. route.kind must be SPEAKER, never HEADSET.
+        val routed = AudioRoutePolicy.fromDevices(
+            routedDevices = listOf(AudioDeviceDescription(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)),
+            connection = EarphoneConnection.BLUETOOTH,
+        )
+        assertEquals(AudioRouteKind.SPEAKER, routed.kind)
+        assertEquals(EarphoneConnection.BLUETOOTH, routed.connection)
+        assertTrue(routed.isSpeaker)
+        assertFalse(routed.isHeadset)
+        assertTrue(routed.displayName.contains("扬声器"))
+
+        val notification = ParsedNotification(
+            packageName = "com.tencent.mm",
+            sender = "联系人甲",
+            groupName = null,
+            content = "你好",
+            isGroup = false,
+            isSummary = false,
+        )
+        val decision = AnnouncementDecisionPolicy.decide(
+            notification = notification,
+            earphoneConnection = EarphoneConnection.BLUETOOTH,
+            enabled = true,
+            nowMinute = 12 * 60,
+            quietHours = QuietHours(),
+            nowMs = 31_000L,
+            lastSpokenAtMs = null,
+            allowSpeakerWhenNoEarphone = false,
+            audioRoute = routed,
+        )
+        assertEquals(
+            AnnouncementDecision.Skip(AnnouncementDecision.SkipReason.NO_EARPHONE),
+            decision,
+        )
     }
 
     @Test
