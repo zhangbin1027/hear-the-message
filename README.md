@@ -2,11 +2,13 @@
 
 安卓小工具：手机连接蓝牙耳机或有线耳机时，收到勾选 App 的通知自动语音播报来源（如微信是谁发的消息），不用掏手机看。
 
-当前版本：**1.0.5**（`versionCode 6`）· 包名 `com.zhangbin1027.earphoneannouncer` · Kotlin + Compose · minSdk 29（Android 10+）
+当前版本：**1.0.6**（`versionCode 7`）· 包名 `com.zhangbin1027.earphoneannouncer` · Kotlin + Compose · minSdk 29（Android 10+）
 
 ## 功能
 
-- 真实输出路由确认：首页状态卡显示当前实际输出（蓝牙耳机 / 有线耳机 / 扬声器（未连接耳机）/ 未知路由），播报前再次确认；耳机连着但输出被改到扬声器时默认拦下，不误外放
+- 真实输出路由确认：首页状态卡显示当前实际输出（蓝牙设备名 / 有线耳机 / 扬声器（未连接耳机）/ 未知路由），播报前再次确认；耳机连着但输出被改到扬声器时默认拦下，不误外放
+- 耳机型号识别：蓝牙耳机显示设备名（读不到或权限被拒时降级为「蓝牙耳机」），有线显示「有线耳机」，USB-C 读不到产品名时降级为类型；连断/换耳机状态实时刷新，不编造型号、不新增权限
+- 播报 ducking：TTS 播报前请求 `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK` 压低音乐，播完/出错/打断/超时/拦截都会释放恢复；连续多条同一会话持有焦点、队列空再释放；焦点请求失败照常播报
 - 仅耳机播报（默认）：蓝牙 / 有线耳机连接时才出声，未连耳机或路由为扬声器时完全静默，不占手机外放
 - 无耳机播报开关（可选，默认关）：首页开启前弹出二次提示「走扬声器外放、旁人可能听见发送人」，确认后才开启；开启后无耳机走扬声器且只播发送人（来源+内容模式也降级），仍受总开关、免打扰、冷却与已勾选应用约束；有耳机优先耳机
 - 应用列表勾选：默认预选微信，每个应用独立开关与播报模式，系统应用默认隐藏可切换显示
@@ -16,12 +18,12 @@
 
 ## 安装到手机
 
-Release 包由本地密钥签名，APK 文件名为 `earphone-announcer-1.0.5-release.apk`（构建产物在 `app/build/outputs/apk/release/app-release.apk`）。
+Release 包由本地密钥签名，APK 文件名为 `earphone-announcer-1.0.6-release.apk`（构建产物在 `app/build/outputs/apk/release/app-release.apk`）。
 
 ### 方式 A：adb 一条命令
 
 ```bash
-adb install -r earphone-announcer-1.0.5-release.apk
+adb install -r earphone-announcer-1.0.6-release.apk
 ```
 
 （手机需开启「开发者选项 → USB 调试」，首次连接在手机上允许调试授权。`-r` 表示覆盖安装，保留设置。）
@@ -129,6 +131,8 @@ apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
 权限清单应只有：`QUERY_ALL_PACKAGES`、`RECEIVE_BOOT_COMPLETED`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_SPECIAL_USE`、`POST_NOTIFICATIONS` 及 AndroidX 自动生成的 `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`，**不含 `INTERNET` 或任何网络权限**。
 
 ## 状态与文档
+
+版本 1.0.6（`versionCode 7`）在 1.0.5 基础上，新增两项：① 播报 ducking——TTS 播报前用与播放一致的共享 `AudioAttributes`（`USAGE_MEDIA + CONTENT_TYPE_SPEECH`）请求 `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK` 压低音乐；连续播报同一会话持有焦点、队列空才释放，播完/出错/被打断/超时/拦截均释放恢复，焦点被拒仍照常播报，诊断只记结果与原因元数据；② 耳机型号识别——蓝牙读取 `AudioDeviceInfo.getProductName()` 显示设备名，有线显示「有线耳机」，USB-C 读不到产品名降级显示类型，拒绝蓝牙权限或 API<31 时降级为类型且不影响路由与播报，不编造型号、不新增任何权限（无 `BLUETOOTH_CONNECT`/`INTERNET`）。同步修复 1.0.5 真机发现的系统勿扰拦截（`currentInterruptionFilter` 为 NONE/PRIORITY/ALARMS 时跳过播报并记 `SKIPPED_SYSTEM_DND`）。
 
 版本 1.0.5（`versionCode 6`）在 1.0.4 基础上，新增真实输出路由确认与可选「不连接耳机也能播报」开关：基于 `AudioManager.getDevices(GET_DEVICES_OUTPUTS)` 判定实际输出（蓝牙 / 有线耳机 / 扬声器 / 未知），首页状态卡显示真实路由，播报前再次确认；开关默认关闭并持久化，开启需二次确认扬声器外放与旁人可听见的风险，开启后无耳机仅播发送人（来源+内容降级），仍受总开关、免打扰、冷却、应用勾选约束；未新增任何权限，通知正文仍不落盘、诊断日志只记元数据。
 

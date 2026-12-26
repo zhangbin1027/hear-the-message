@@ -108,4 +108,105 @@ class AudioRoutePolicyTest {
         assertEquals(AudioRouteKind.HEADSET, route.kind)
         assertEquals(EarphoneConnection.BLUETOOTH, route.connection)
     }
+
+    @Test
+    fun bluetoothHeadset_showsProductNameWhenAvailable() {
+        val route = AudioRoutePolicy.fromDevices(
+            listOf(AudioDeviceDescription(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, "FreeBuds Pro 3")),
+        )
+        assertEquals(AudioRouteKind.HEADSET, route.kind)
+        assertEquals(EarphoneConnection.BLUETOOTH, route.connection)
+        assertEquals("FreeBuds Pro 3", route.displayName)
+    }
+
+    @Test
+    fun bluetoothHeadset_blankProductNameFallsBackToType() {
+        val route = AudioRoutePolicy.fromDevices(
+            listOf(AudioDeviceDescription(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, "   ")),
+        )
+        assertEquals("蓝牙耳机", route.displayName)
+    }
+
+    @Test
+    fun wiredHeadset_showsWiredLabelWithoutFabricatingModel() {
+        val route = AudioRoutePolicy.fromDevices(
+            listOf(AudioDeviceDescription(AudioDeviceInfo.TYPE_WIRED_HEADSET, "Some Analog Headset")),
+        )
+        assertEquals("有线耳机", route.displayName)
+    }
+
+    @Test
+    fun usbCHeadset_showsProductNameOrFallsBackToType() {
+        val named = AudioRoutePolicy.fromDevices(
+            listOf(AudioDeviceDescription(AudioDeviceInfo.TYPE_USB_HEADSET, "USB-C EarPods")),
+        )
+        assertEquals("USB-C EarPods", named.displayName)
+
+        val unnamed = AudioRoutePolicy.fromDevices(
+            listOf(AudioDeviceDescription(AudioDeviceInfo.TYPE_USB_HEADSET, null)),
+        )
+        assertEquals("有线耳机", unnamed.displayName)
+    }
+
+    @Test
+    fun bluetoothPermissionDenied_degradesNameButStillAnnounces() {
+        // With BLUETOOTH_CONNECT denied, AudioDeviceInfo.getProductName() yields null.
+        val route = AudioRoutePolicy.fromDevices(
+            listOf(AudioDeviceDescription(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, null)),
+        )
+        assertEquals("蓝牙耳机", route.displayName)
+        assertEquals(EarphoneConnection.BLUETOOTH, route.connection)
+
+        val notification = ParsedNotification(
+            packageName = "com.tencent.mm",
+            sender = "联系人甲",
+            groupName = null,
+            content = "你好",
+            isGroup = false,
+            isSummary = false,
+        )
+        val decision = AnnouncementDecisionPolicy.decide(
+            notification = notification,
+            earphoneConnection = EarphoneConnection.BLUETOOTH,
+            enabled = true,
+            nowMinute = 12 * 60,
+            quietHours = QuietHours(),
+            nowMs = 31_000L,
+            lastSpokenAtMs = null,
+            allowSpeakerWhenNoEarphone = false,
+            audioRoute = route,
+        )
+        assertEquals(
+            AnnouncementDecision.Speak(
+                com.zhangbin1027.earphoneannouncer.tts.SpeechRequest("联系人甲", "联系人甲 发来微信消息"),
+            ),
+            decision,
+        )
+    }
+
+    @Test
+    fun routeRefreshesAcrossConnectDisconnectAndSwitch() {
+        val bluetooth = AudioRoutePolicy.fromDevices(
+            listOf(
+                AudioDeviceDescription(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER),
+                AudioDeviceDescription(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, "Buds"),
+            ),
+        )
+        assertEquals("Buds", bluetooth.displayName)
+
+        val disconnected = AudioRoutePolicy.fromDevices(
+            listOf(AudioDeviceDescription(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)),
+        )
+        assertEquals(AudioRouteKind.SPEAKER, disconnected.kind)
+        assertEquals("扬声器（未连接耳机）", disconnected.displayName)
+
+        val wired = AudioRoutePolicy.fromDevices(
+            listOf(
+                AudioDeviceDescription(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER),
+                AudioDeviceDescription(AudioDeviceInfo.TYPE_WIRED_HEADSET),
+            ),
+        )
+        assertEquals(AudioRouteKind.HEADSET, wired.kind)
+        assertEquals("有线耳机", wired.displayName)
+    }
 }
