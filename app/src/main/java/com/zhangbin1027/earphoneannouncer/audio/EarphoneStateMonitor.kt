@@ -3,6 +3,7 @@ package com.zhangbin1027.earphoneannouncer.audio
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -12,7 +13,12 @@ import kotlinx.coroutines.flow.asStateFlow
 /**
  * Observes real audio output routing without owning any long-lived Android service.
  * Call start/stop from the lifecycle owner; both operations are idempotent.
- * No permissions are added; `state` remains the derived headset connection for existing code.
+ *
+ * On Android 11+ (API 30+), `route` comes from `getAudioDevicesForAttributes` using the exact
+ * same AudioAttributes as TTS playback, so a connected headset with audio routed to the speaker
+ * is detected as SPEAKER. On API 29 (minSdk) that API is unavailable, so the fallback is the
+ * available output device list and a wrong-route headset cannot be detected on that version.
+ * `state` remains the derived headset connection for legacy logic. No permissions are added.
  */
 class EarphoneStateMonitor(
     private val audioManager: AudioManager,
@@ -47,17 +53,32 @@ class EarphoneStateMonitor(
 
     /** Refreshes synchronously and is safe to call from an audio-device callback. */
     fun refresh() {
-        val devices = readOutputDevices()
-        val resolved = AudioRoutePolicy.fromDevices(devices)
-        mutableRoute.value = resolved
-        mutableState.value = resolved.connection
+        val outputDevices = readOutputDevices()
+        val connection = EarphoneDeviceClassifier.classify(outputDevices.map { it.type }.toSet())
+        val routedDevices = readRoutedDevices(outputDevices)
+        mutableRoute.value = AudioRoutePolicy.fromDevices(routedDevices, connection)
+        mutableState.value = connection
+    }
+
+    /** Real routing for announcement audio on API 30+; API 29 falls back to available outputs. */
+    private fun readRoutedDevices(outputDevices: List<AudioDeviceDescription>): List<AudioDeviceDescription> {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            return try {
+                audioManager.getAudioDevicesForAttributes(AnnouncementAudioAttributes.SPEECH)
+                    .map { AudioDeviceDescription(type = it.type) }
+            } catch (_: SecurityException) {
+                // Some platform builds restrict device inspection; fail closed as unknown route.
+                emptyList()
+            }
+        }
+        return outputDevices
     }
 
     private fun readOutputDevices(): List<AudioDeviceDescription> = try {
         audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
             .map { AudioDeviceDescription(type = it.type) }
     } catch (_: SecurityException) {
-        // Some platform builds restrict device inspection; fail closed as unknown route.
+        // Some platform builds restrict Bluetooth device inspection; fail closed.
         emptyList()
     }
 

@@ -51,9 +51,19 @@ object AudioRoutePolicy {
         AudioDeviceInfo.TYPE_BUILTIN_SPEAKER_SAFE,
     )
 
-    /** Picks the highest-priority headset output; fails closed to UNKNOWN when unreadable. */
-    fun fromDevices(devices: List<AudioDeviceDescription>): AudioRoute {
-        val headsets = devices.filter { it.type in bluetoothPriority || it.type in wiredPriority }
+    /**
+     * Derives the real route from the devices actually selected for announcement audio
+     * (getDevicesForAttributes), while [connection] may still be derived from the wider
+     * output device list. A connected headset with speaker routing therefore produces
+     * SPEAKER, never a fake HEADSET. Fails closed to UNKNOWN when unreadable.
+     */
+    fun fromDevices(
+        routedDevices: List<AudioDeviceDescription>,
+        connection: EarphoneConnection = EarphoneDeviceClassifier.classify(
+            routedDevices.map { it.type }.toSet(),
+        ),
+    ): AudioRoute {
+        val headsets = routedDevices.filter { it.type in bluetoothPriority || it.type in wiredPriority }
         val best = headsets.maxByOrNull { priorityOf(it.type) }
         if (best != null) {
             return AudioRoute(
@@ -62,22 +72,20 @@ object AudioRoutePolicy {
                 deviceType = best.type,
             )
         }
-        if (devices.any { it.type in speakerTypes }) {
-            return AudioRoute(
-                kind = AudioRouteKind.SPEAKER,
-                connection = EarphoneConnection.NONE,
-            )
+        if (routedDevices.any { it.type in speakerTypes }) {
+            return AudioRoute(kind = AudioRouteKind.SPEAKER, connection = connection)
         }
-        return AudioRoute(
-            kind = AudioRouteKind.UNKNOWN,
-            connection = EarphoneConnection.NONE,
-        )
+        return AudioRoute(kind = AudioRouteKind.UNKNOWN, connection = connection)
     }
 
     /** Status label: headset type / speaker / unknown, never a fake headset state. */
     fun displayName(route: AudioRoute): String = when (route.kind) {
         AudioRouteKind.HEADSET -> fallbackTypeName(route.deviceType)
-        AudioRouteKind.SPEAKER -> "扬声器（未连接耳机）"
+        AudioRouteKind.SPEAKER -> if (route.connection != EarphoneConnection.NONE) {
+            "扬声器（耳机已连接但未走耳机）"
+        } else {
+            "扬声器（未连接耳机）"
+        }
         AudioRouteKind.UNKNOWN -> "未知路由"
     }
 

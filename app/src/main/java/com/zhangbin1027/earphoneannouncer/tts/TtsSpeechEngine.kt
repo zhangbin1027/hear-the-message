@@ -1,7 +1,6 @@
 package com.zhangbin1027.earphoneannouncer.tts
 
 import android.content.Context
-import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.ToneGenerator
@@ -12,6 +11,7 @@ import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import androidx.annotation.MainThread
+import com.zhangbin1027.earphoneannouncer.audio.AnnouncementAudioAttributes
 import com.zhangbin1027.earphoneannouncer.audio.AudioRoute
 import com.zhangbin1027.earphoneannouncer.audio.AudioRouteKind
 import com.zhangbin1027.earphoneannouncer.audio.EarphoneConnection
@@ -66,10 +66,7 @@ class TtsSpeechEngine(
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val pending = ArrayDeque<QueuedSpeech>()
     private val lastSpokenAtMs = mutableMapOf<String, Long>()
-    private val ttsAudioAttributes = AudioAttributes.Builder()
-        .setUsage(AudioAttributes.USAGE_MEDIA)
-        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-        .build()
+    private val ttsAudioAttributes = AnnouncementAudioAttributes.SPEECH
     private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { change ->
         mainHandler.post {
             if (change == AudioManager.AUDIOFOCUS_LOSS ||
