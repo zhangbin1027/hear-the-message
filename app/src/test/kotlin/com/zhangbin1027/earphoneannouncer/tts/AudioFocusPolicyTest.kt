@@ -1,82 +1,123 @@
 package com.zhangbin1027.earphoneannouncer.tts
 
+import com.zhangbin1027.earphoneannouncer.settings.MusicHandlingMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AudioFocusPolicyTest {
     @Test
-    fun firstUtterance_requestsFocusAndHoldsIt() {
+    fun pauseMode_usesTransientGain_duckModeUsesMayDuck() {
+        assertEquals(
+            FocusGainKind.TRANSIENT_PAUSE,
+            AudioFocusPolicy.gainKind(MusicHandlingMode.PAUSE),
+        )
+        assertEquals(
+            FocusGainKind.TRANSIENT_MAY_DUCK,
+            AudioFocusPolicy.gainKind(MusicHandlingMode.DUCK),
+        )
+    }
+
+    @Test
+    fun firstUtterance_requestsFocusAndHoldsTheModeThatAcquiredIt() {
         val initial = AudioFocusSessionState()
         assertTrue(AudioFocusPolicy.shouldRequest(initial))
-        val granted = AudioFocusPolicy.onRequest(initial, granted = true)
-        assertTrue(granted.held)
-        assertEquals(1, granted.requestCount)
-        assertEquals(0, granted.releaseCount)
-        assertFalse("already held, do not re-request per utterance", AudioFocusPolicy.shouldRequest(granted))
+
+        val pause = AudioFocusPolicy.onRequest(initial, granted = true, mode = MusicHandlingMode.PAUSE)
+        assertTrue(pause.held)
+        assertEquals(MusicHandlingMode.PAUSE, pause.heldMode)
+        assertEquals(1, pause.requestCount)
+        assertEquals(0, pause.releaseCount)
+        assertFalse("already held, do not re-request per utterance", AudioFocusPolicy.shouldRequest(pause))
+
+        val duck = AudioFocusPolicy.onRequest(initial, granted = true, mode = MusicHandlingMode.DUCK)
+        assertTrue(duck.held)
+        assertEquals(MusicHandlingMode.DUCK, duck.heldMode)
     }
 
     @Test
     fun continuousUtterances_keepFocusUntilQueueIsEmpty() {
-        val held = AudioFocusPolicy.onRequest(AudioFocusSessionState(), granted = true)
-        assertFalse(
-            "still pending utterances: keep focus to avoid volume flutter",
-            AudioFocusPolicy.shouldReleaseAfterUtterance(held, hasPending = true),
-        )
-        assertTrue(AudioFocusPolicy.shouldReleaseAfterUtterance(held, hasPending = false))
+        listOf(MusicHandlingMode.PAUSE, MusicHandlingMode.DUCK).forEach { mode ->
+            val held = AudioFocusPolicy.onRequest(AudioFocusSessionState(), granted = true, mode = mode)
+            assertFalse(
+                "${mode.name}: pending utterances must keep focus (no pause/resume flutter)",
+                AudioFocusPolicy.shouldReleaseAfterUtterance(held, hasPending = true),
+            )
+            assertTrue(
+                "${mode.name}: empty queue releases focus",
+                AudioFocusPolicy.shouldReleaseAfterUtterance(held, hasPending = false),
+            )
 
-        val released = AudioFocusPolicy.onRelease(held)
-        assertFalse(released.held)
-        assertEquals(1, released.requestCount)
-        assertEquals(1, released.releaseCount)
-        assertTrue("next session must request again", AudioFocusPolicy.shouldRequest(released))
+            val released = AudioFocusPolicy.onRelease(held)
+            assertFalse(released.held)
+            assertNull(released.heldMode)
+            assertEquals(1, released.requestCount)
+            assertEquals(1, released.releaseCount)
+            assertTrue("next session must request again", AudioFocusPolicy.shouldRequest(released))
+        }
     }
 
     @Test
     fun deniedFocus_doesNotBlockSpeechAndNeedsNoRelease() {
-        val denied = AudioFocusPolicy.onRequest(AudioFocusSessionState(), granted = false)
-        assertFalse(denied.held)
-        assertEquals(1, denied.requestCount)
-        assertFalse(
-            "nothing was held, so no release/abandon is needed",
-            AudioFocusPolicy.shouldReleaseAfterUtterance(denied, hasPending = false),
-        )
-        assertEquals(denied, AudioFocusPolicy.onRelease(denied))
+        listOf(MusicHandlingMode.PAUSE, MusicHandlingMode.DUCK).forEach { mode ->
+            val denied = AudioFocusPolicy.onRequest(AudioFocusSessionState(), granted = false, mode = mode)
+            assertFalse(denied.held)
+            assertNull("denied request holds no mode", denied.heldMode)
+            assertEquals(1, denied.requestCount)
+            FocusReleaseTrigger.entries.forEach { trigger ->
+                assertFalse(
+                    "${mode.name}: nothing held, ${trigger.reason} must not release",
+                    AudioFocusPolicy.shouldRelease(denied, trigger, hasPending = false),
+                )
+            }
+            assertEquals(denied, AudioFocusPolicy.onRelease(denied))
+        }
     }
 
     @Test
-    fun interruptOrBlock_releasesHeldFocus() {
-        val held = AudioFocusPolicy.onRequest(AudioFocusSessionState(), granted = true)
+    fun everyFailurePath_releasesHeldFocusInBothModes() {
+        val failurePaths = listOf(
+            FocusReleaseTrigger.SPEAK_FAILED,
+            FocusReleaseTrigger.FOCUS_LOSS,
+            FocusReleaseTrigger.TIMEOUT,
+            FocusReleaseTrigger.STOP,
+            FocusReleaseTrigger.ROUTE_LOST,
+            FocusReleaseTrigger.ENGINE_RELEASED,
+        )
+        listOf(MusicHandlingMode.PAUSE, MusicHandlingMode.DUCK).forEach { mode ->
+            failurePaths.forEach { trigger ->
+                val held = AudioFocusPolicy.onRequest(AudioFocusSessionState(), granted = true, mode = mode)
+                assertTrue(
+                    "${mode.name}/${trigger.reason} must release even with pending items",
+                    AudioFocusPolicy.shouldRelease(held, trigger, hasPending = true),
+                )
+                val released = AudioFocusPolicy.onRelease(held)
+                assertFalse(released.held)
+                assertNull(released.heldMode)
+                assertEquals(1, released.releaseCount)
+            }
+        }
+    }
+
+    @Test
+    fun release_isIdempotentAndDoesNotDoubleCount() {
+        val held = AudioFocusPolicy.onRequest(AudioFocusSessionState(), granted = true, mode = MusicHandlingMode.PAUSE)
         val released = AudioFocusPolicy.onRelease(held)
         assertFalse(released.held)
         assertEquals(1, released.releaseCount)
-        // Releasing again is idempotent and must not double-count.
         assertEquals(released, AudioFocusPolicy.onRelease(released))
     }
 
     @Test
-    fun newSessionAfterRelease_requestsExactlyOnceAgain() {
-        var state = AudioFocusPolicy.onRequest(AudioFocusSessionState(), granted = true)
+    fun newSessionAfterRelease_requestsOnceAgainWithNewMode() {
+        var state = AudioFocusPolicy.onRequest(AudioFocusSessionState(), granted = true, mode = MusicHandlingMode.PAUSE)
         state = AudioFocusPolicy.onRelease(state)
-        state = AudioFocusPolicy.onRequest(state, granted = true)
+        state = AudioFocusPolicy.onRequest(state, granted = true, mode = MusicHandlingMode.DUCK)
         assertEquals(2, state.requestCount)
         assertEquals(1, state.releaseCount)
         assertTrue(state.held)
-    }
-
-    @Test
-    fun duckingDisabled_neverRequestsFocusSoMusicIsNotLowered() {
-        val initial = AudioFocusSessionState()
-        assertFalse(
-            "ducking off must not touch audio focus",
-            AudioFocusPolicy.shouldRequest(initial, duckEnabled = false),
-        )
-        val held = AudioFocusPolicy.onRequest(initial, granted = true)
-        assertFalse(
-            "ducking off never requests even mid-session",
-            AudioFocusPolicy.shouldRequest(held, duckEnabled = false),
-        )
-        assertTrue(AudioFocusPolicy.shouldRequest(initial, duckEnabled = true))
+        assertEquals(MusicHandlingMode.DUCK, state.heldMode)
     }
 }

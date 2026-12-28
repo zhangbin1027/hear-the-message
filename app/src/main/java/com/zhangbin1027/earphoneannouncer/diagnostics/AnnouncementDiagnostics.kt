@@ -74,7 +74,7 @@ enum class DiagnosticCode(val label: String, val severity: DiagnosticSeverity) {
     TTS_SPEAK_ACCEPTED("TTS 已接受播报请求", DiagnosticSeverity.OK),
     TTS_SPEAK_FAILED("TTS speak 返回失败", DiagnosticSeverity.WARN),
     AUDIO_FOCUS_DENIED("音频焦点被拒，照常播报", DiagnosticSeverity.WARN),
-    AUDIO_FOCUS_GRANTED("音频焦点已获取（音乐压低）", DiagnosticSeverity.OK),
+    AUDIO_FOCUS_GRANTED("音频焦点已获取（按音乐处理模式暂停/压低音乐）", DiagnosticSeverity.OK),
     AUDIO_FOCUS_RELEASED("音频焦点已释放（音乐恢复）", DiagnosticSeverity.OK),
     AUDIO_FOCUS_TIMEOUT("播报超时，已释放音频焦点", DiagnosticSeverity.WARN),
     AUDIO_ROUTE_CONFIRMED("播报前已确认输出路由", DiagnosticSeverity.INFO),
