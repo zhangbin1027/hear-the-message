@@ -60,7 +60,7 @@ class AnnouncementCoordinator(
         ttsEngine.setSpeechRate(sanitized.speechRate)
         ttsEngine.setCooldownMs(sanitized.cooldownMs)
         ttsEngine.setAllowSpeaker(sanitized.allowSpeakerWhenNoEarphone)
-        ttsEngine.setDuckMusic(sanitized.duckMusicWhileSpeaking)
+        ttsEngine.setMusicHandling(sanitized.musicHandling)
         val mergeEnabled = sanitized.mergeAnnouncements
         if (!mergeEnabled && mergeBuffer.pendingCount > 0) {
             // Turning merge off must not swallow already-buffered announcements.

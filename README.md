@@ -2,13 +2,13 @@
 
 安卓小工具：手机连接蓝牙耳机或有线耳机时，收到勾选 App 的通知自动语音播报来源（如微信是谁发的消息），不用掏手机看。
 
-当前版本：**1.3.3**（`versionCode 15`）· 包名 `com.zhangbin1027.earphoneannouncer` · Kotlin + Compose · minSdk 29（Android 10+）
+当前版本：**1.3.4**（`versionCode 16`）· 包名 `com.zhangbin1027.earphoneannouncer` · Kotlin + Compose · minSdk 29（Android 10+）
 
 ## 功能
 
 - 真实输出路由确认：首页状态卡显示当前实际输出（蓝牙设备名 / 有线耳机 / 扬声器（未连接耳机）/ 未知路由），播报前再次确认；耳机连着但输出被改到扬声器时默认拦下，不误外放
 - 耳机型号识别：蓝牙耳机显示设备名（读不到或权限被拒时降级为「蓝牙耳机」），有线显示「有线耳机」，USB-C 读不到产品名时降级为类型；连断/换耳机状态实时刷新，不编造型号、不新增权限
-- 播报 ducking：TTS 播报前请求 `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK` 压低音乐，播完/出错/打断/超时/拦截都会释放恢复；连续多条同一会话持有焦点、队列空再释放；焦点请求失败照常播报
+- 音乐处理（播报页二选一，持久化，默认暂停音乐）：暂停音乐用 `AUDIOFOCUS_GAIN_TRANSIENT`（公开 API，让音乐暂停、释放即恢复）；降低音量用 `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK`（ducking）。播完/出错/打断/超时/停止/路由失效/引擎释放全路径释放焦点恢复音乐；连续多条同一会话持有焦点、队列空再释放；焦点被拒照常播报并记诊断
 - 仅耳机播报（默认）：蓝牙 / 有线耳机连接时才出声，未连耳机或路由为扬声器时完全静默，不占手机外放
 - 无耳机播报开关（可选，默认关）：首页开启前弹出二次提示「走扬声器外放、旁人可能听见发送人」，确认后才开启；开启后无耳机走扬声器且只播发送人（来源+内容模式也降级），仍受总开关、免打扰、冷却与已勾选应用约束；有耳机优先耳机
 - 应用列表勾选：默认预选微信，每个应用独立开关与播报模式，系统应用默认隐藏可切换显示
@@ -20,12 +20,12 @@
 
 ## 安装到手机
 
-Release 包由本地密钥签名，APK 文件名为 `earphone-announcer-1.3.3-release.apk`（构建产物在 `app/build/outputs/apk/release/app-release.apk`）。
+Release 包由本地密钥签名，APK 文件名为 `earphone-announcer-1.3.4-release.apk`（构建产物在 `app/build/outputs/apk/release/app-release.apk`）。
 
 ### 方式 A：adb 一条命令
 
 ```bash
-adb install -r earphone-announcer-1.3.3-release.apk
+adb install -r earphone-announcer-1.3.4-release.apk
 ```
 
 （手机需开启「开发者选项 → USB 调试」，首次连接在手机上允许调试授权。`-r` 表示覆盖安装，保留设置。）
@@ -165,6 +165,8 @@ apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
 权限清单应只有：`QUERY_ALL_PACKAGES`、`RECEIVE_BOOT_COMPLETED`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_SPECIAL_USE`、`POST_NOTIFICATIONS` 及 AndroidX 自动生成的 `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`，**不含 `INTERNET` 或任何网络权限**。
 
 ## 状态与文档
+
+版本 1.3.4（`versionCode 16`）把「音乐时降低音量」开关升级为「音乐处理」二选一（播报页，持久化，默认暂停音乐）：① 暂停音乐——播报前请求 `AUDIOFOCUS_GAIN_TRANSIENT`（公开 API，API 8+；临时独占焦点让音乐应用暂停，释放后恢复），播完/失败/焦点被抢/超时/停止/路由失效/引擎释放全路径 `abandonAudioFocusRequest` 恢复音乐；② 降低音量——保持原 `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK` ducking；连续多条播报同一会话只请求一次焦点、队列空才释放，不反复暂停/恢复；焦点被拒照常播报并记 `AUDIO_FOCUS_DENIED`（detail 含 mode/gain/mayDuck），获取/释放诊断均记模式与触发原因（仅元数据）；释放时按实际获取焦点的模式放弃对应请求，切换模式不泄漏旧请求；旧 `duck_music_while_speaking` 键停用，新键 `music_handling_mode` 缺省为 PAUSE。真值表新增 30 行音频焦点用例（两模式×焦点授予/拒绝×7 条释放路径共 28 行 + 连续队列/模式切换 2 行）。未新增权限、正文不落盘、扬声器只播发送人、开关关不外放。
 
 版本 1.3.3（`versionCode 15`）为依赖与构建工具升级（不改功能口径、不新增权限、compileSdk/targetSdk 保持 35）：Gradle wrapper 8.9→8.11.1、AGP 8.7.3→8.9.3、Kotlin 2.0.21→2.1.21、Compose BOM 2024.12.01→2025.07.00（Compose UI 1.7.6→1.8.3、Material3 1.3.1→1.3.2）、androidx.core:core-ktx 1.15.0→1.16.0、androidx.activity:activity-compose 1.10.0→1.10.1、kotlinx-coroutines 1.9.0→1.10.2、androidx.datastore:datastore-preferences 1.1.1→1.2.0；JUnit 4.13.2 不变；未升 AGP 9.x / Kotlin 2.2+ / Compose 1.9+ / core-ktx 1.17+ / activity 1.11+ / datastore 1.3+（未升原因见依赖说明）。每步均通过 `scripts/verify` 门禁（单测 282/282、lint 0 error、assembleDebug、权限 6 项基线、无 INTERNET）。
 

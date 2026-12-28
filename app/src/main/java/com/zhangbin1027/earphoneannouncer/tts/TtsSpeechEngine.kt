@@ -17,6 +17,7 @@ import com.zhangbin1027.earphoneannouncer.audio.AudioRouteKind
 import com.zhangbin1027.earphoneannouncer.audio.EarphoneConnection
 import com.zhangbin1027.earphoneannouncer.diagnostics.AnnouncementDiagnostics
 import com.zhangbin1027.earphoneannouncer.diagnostics.DiagnosticCode
+import com.zhangbin1027.earphoneannouncer.settings.MusicHandlingMode
 import com.zhangbin1027.earphoneannouncer.util.RetryBackoff
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -76,15 +77,28 @@ class TtsSpeechEngine(
             if (change == AudioManager.AUDIOFOCUS_LOSS ||
                 change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
             ) {
-                stopAndClear(reason = "focus_loss")
+                stopAndClear(FocusReleaseTrigger.FOCUS_LOSS)
             }
         }
     }
-    private val audioFocusRequest = AudioFocusRequest.Builder(
-        AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK,
-    ).setAudioAttributes(ttsAudioAttributes)
-        .setOnAudioFocusChangeListener(audioFocusListener)
-        .build()
+    /**
+     * PAUSE: AUDIOFOCUS_GAIN_TRANSIENT (public API, API 8+) asks the current owner (music player)
+     * to pause; abandoning restores playback. DUCK: AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK only lowers
+     * the music volume. Both use the exact AudioAttributes TTS speaks with.
+     */
+    private fun buildFocusRequest(gainType: Int): AudioFocusRequest =
+        AudioFocusRequest.Builder(gainType)
+            .setAudioAttributes(ttsAudioAttributes)
+            .setOnAudioFocusChangeListener(audioFocusListener)
+            .build()
+
+    private val pauseFocusRequest = buildFocusRequest(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+    private val duckFocusRequest = buildFocusRequest(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+
+    private fun focusRequestFor(mode: MusicHandlingMode): AudioFocusRequest = when (mode) {
+        MusicHandlingMode.PAUSE -> pauseFocusRequest
+        MusicHandlingMode.DUCK -> duckFocusRequest
+    }
 
     private var focusSession = AudioFocusSessionState()
     /** Single lifecycle snapshot; every mutation goes through [TtsLifecyclePolicy.reduce]. */
@@ -96,7 +110,7 @@ class TtsSpeechEngine(
     private var speakerAllowed = allowSpeakerWhenNoEarphone()
     private var speechRate = 1.0f
     private var cooldownMs = DEFAULT_SAME_SENDER_COOLDOWN_MS
-    private var duckMusic = true
+    private var musicHandling = MusicHandlingMode.PAUSE
     private var drainRetryScheduled = false
     private var stateJob: Job
 
@@ -161,7 +175,7 @@ class TtsSpeechEngine(
         runCatching { textToSpeech?.stop() }
         AnnouncementDiagnostics.setLastUtteranceStage("timeout")
         AnnouncementDiagnostics.record(DiagnosticCode.AUDIO_FOCUS_TIMEOUT, "utterance_timeout")
-        releaseFocus("timeout")
+        releaseFocus(FocusReleaseTrigger.TIMEOUT)
         if (canSpeakNow()) drainQueue()
     }
 
@@ -219,13 +233,15 @@ class TtsSpeechEngine(
     }
 
     /**
-     * Safe to call from any thread. When false, speaking does not request audio focus, so
-     * music keeps playing at its own volume instead of being ducked.
+     * Safe to call from any thread. Selects how the next focus session treats playing music:
+     * PAUSE (AUDIOFOCUS_GAIN_TRANSIENT) or DUCK (AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK). If a focus
+     * is already held, it stays held with the mode that acquired it and is abandoned with the
+     * matching request, so switching mid-session never leaks the old request.
      */
-    fun setDuckMusic(value: Boolean) {
+    fun setMusicHandling(mode: MusicHandlingMode) {
         mainHandler.post {
             if (lifecycle.closed) return@post
-            duckMusic = value
+            musicHandling = mode
         }
     }
 
@@ -379,7 +395,7 @@ class TtsSpeechEngine(
         mainHandler.removeCallbacks(utteranceWatchdogRunnable)
         applyLifecycle(TtsEvent.EngineReleased)
         // Switching/releasing the engine mid-utterance must not leak focus or the watchdog.
-        releaseFocus("tts_released")
+        releaseFocus(FocusReleaseTrigger.ENGINE_RELEASED)
         AnnouncementDiagnostics.setTtsState(
             ready = false,
             languageOk = false,
@@ -513,7 +529,7 @@ class TtsSpeechEngine(
             )
             if (admission != SpeechAdmission.ACCEPT) continue
 
-            // Request ducking focus once per speech session; a denial must never drop the message.
+            // Request focus once per speech session (pause or duck per setting); denial never drops speech.
             ensureAudioFocusForSession()
 
             val utteranceId = UUID.randomUUID().toString()
@@ -557,7 +573,7 @@ class TtsSpeechEngine(
             AnnouncementDiagnostics.setLastUtteranceStage("speak_failed:$result")
             applyLifecycle(TtsEvent.UtteranceEnded(utteranceId))
             mainHandler.removeCallbacks(utteranceWatchdogRunnable)
-            releaseFocus("speak_failed")
+            releaseFocus(FocusReleaseTrigger.SPEAK_FAILED)
             if (queued.bypassQueue) {
                 requeueBypassOrDrop(queued, nowMs, "speak_failed")
             } else if (!SpeechQueuePolicy.isExpired(queued.enqueuedAtMs, nowMs)) {
@@ -655,38 +671,53 @@ class TtsSpeechEngine(
         return ok
     }
 
-    /** Requests AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK once per continuous speech session. */
+    /**
+     * Requests focus once per continuous speech session: AUDIOFOCUS_GAIN_TRANSIENT to pause
+     * music (default) or AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK to lower its volume. A denial is
+     * recorded and never blocks the utterance.
+     */
     @MainThread
     private fun ensureAudioFocusForSession() {
-        if (!AudioFocusPolicy.shouldRequest(focusSession, duckMusic)) return
-        val result = runCatching { audioManager.requestAudioFocus(audioFocusRequest) }
+        if (!AudioFocusPolicy.shouldRequest(focusSession)) return
+        val mode = musicHandling
+        val request = focusRequestFor(mode)
+        val result = runCatching { audioManager.requestAudioFocus(request) }
             .getOrDefault(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
         AnnouncementDiagnostics.setLastAudioFocusResult(result)
         val granted = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-        focusSession = AudioFocusPolicy.onRequest(focusSession, granted)
+        focusSession = AudioFocusPolicy.onRequest(focusSession, granted, mode)
         AnnouncementDiagnostics.setAudioFocusHeld(focusSession.held)
+        val gain = when (AudioFocusPolicy.gainKind(mode)) {
+            FocusGainKind.TRANSIENT_PAUSE -> "AUDIOFOCUS_GAIN_TRANSIENT"
+            FocusGainKind.TRANSIENT_MAY_DUCK -> "AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK"
+        }
         AnnouncementDiagnostics.record(
             if (granted) DiagnosticCode.AUDIO_FOCUS_GRANTED else DiagnosticCode.AUDIO_FOCUS_DENIED,
-            "result=$result mayDuck=true",
+            "result=$result mode=${mode.name} gain=$gain mayDuck=${mode == MusicHandlingMode.DUCK}",
         )
     }
 
-    /** Abandons focus on queue-empty, error, interrupt, timeout or block so music recovers. */
+    /**
+     * Abandons the request that actually acquired focus (pause or duck) on queue-empty, error,
+     * interrupt, timeout, stop, route-loss or engine-release so music always resumes.
+     */
     @MainThread
-    private fun releaseFocus(reason: String) {
+    private fun releaseFocus(trigger: FocusReleaseTrigger) {
         if (!focusSession.held) return
-        val abandoned = runCatching { audioManager.abandonAudioFocusRequest(audioFocusRequest) }
+        val mode = focusSession.heldMode ?: musicHandling
+        val request = focusRequestFor(mode)
+        val abandoned = runCatching { audioManager.abandonAudioFocusRequest(request) }
             .getOrDefault(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
         focusSession = AudioFocusPolicy.onRelease(focusSession)
         AnnouncementDiagnostics.setAudioFocusHeld(false)
         AnnouncementDiagnostics.record(
             DiagnosticCode.AUDIO_FOCUS_RELEASED,
-            "reason=$reason abandonResult=$abandoned",
+            "reason=${trigger.reason} mode=${mode.name} abandonResult=$abandoned",
         )
     }
 
     @MainThread
-    private fun stopAndClear(reason: String = "stop") {
+    private fun stopAndClear(trigger: FocusReleaseTrigger = FocusReleaseTrigger.STOP) {
         check(Looper.myLooper() == Looper.getMainLooper())
         pending.clear()
         applyLifecycle(TtsEvent.Stopped)
@@ -694,7 +725,7 @@ class TtsSpeechEngine(
         mainHandler.removeCallbacks(drainRetryRunnable)
         mainHandler.removeCallbacks(utteranceWatchdogRunnable)
         runCatching { textToSpeech?.stop() }
-        releaseFocus(reason)
+        releaseFocus(trigger)
     }
 
     @MainThread
@@ -703,14 +734,19 @@ class TtsSpeechEngine(
         if (lifecycle.activeUtteranceId != utteranceId) return
         applyLifecycle(TtsEvent.UtteranceEnded(utteranceId))
         mainHandler.removeCallbacks(utteranceWatchdogRunnable)
-        // Keep focus while the session still has queued utterances to avoid volume flutter.
-        if (AudioFocusPolicy.shouldReleaseAfterUtterance(focusSession, pending.isNotEmpty())) {
-            releaseFocus("queue_empty")
+        // Keep focus while the session still has queued utterances to avoid pause/resume flutter.
+        if (AudioFocusPolicy.shouldRelease(
+                focusSession,
+                FocusReleaseTrigger.QUEUE_EMPTY,
+                pending.isNotEmpty(),
+            )
+        ) {
+            releaseFocus(FocusReleaseTrigger.QUEUE_EMPTY)
         }
         if (canSpeakNow()) {
             drainQueue()
         } else {
-            releaseFocus("route_lost")
+            releaseFocus(FocusReleaseTrigger.ROUTE_LOST)
         }
     }
 

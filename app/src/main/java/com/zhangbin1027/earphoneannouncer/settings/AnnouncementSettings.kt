@@ -5,6 +5,13 @@ import com.zhangbin1027.earphoneannouncer.announcement.QuietHours
 /** Sender name-list mode. OFF keeps every sender; the other two filter by display name. */
 enum class SenderRuleMode { OFF, BLACKLIST, WHITELIST }
 
+/**
+ * How announcement playback treats music that is currently playing.
+ * PAUSE requests AUDIOFOCUS_GAIN_TRANSIENT (music pauses, resumes on abandon); DUCK keeps the
+ * previous AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK behaviour.
+ */
+enum class MusicHandlingMode { PAUSE, DUCK }
+
 /** Group-chat rules; defaults preserve the earlier behaviour (group messages announced normally). */
 data class GroupChatRule(
     /** Master switch for group messages. Off = group messages are never announced. */
@@ -26,8 +33,8 @@ data class AnnouncementSettings(
     ),
     /** Off by default: no speaker playback unless the user explicitly confirms the warning. */
     val allowSpeakerWhenNoEarphone: Boolean = AnnouncementSettingsPolicy.DEFAULT_ALLOW_SPEAKER,
-    /** On by default: duck music while speaking (AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK). */
-    val duckMusicWhileSpeaking: Boolean = AnnouncementSettingsPolicy.DEFAULT_DUCK_MUSIC,
+    /** Pause music (default) or duck it while speaking; persisted, replaced the old duck toggle. */
+    val musicHandling: MusicHandlingMode = AnnouncementSettingsPolicy.DEFAULT_MUSIC_HANDLING,
     /** Sender black/white list; off by default. Names are user-entered settings stored locally only. */
     val senderRuleMode: SenderRuleMode = AnnouncementSettingsPolicy.DEFAULT_SENDER_RULE_MODE,
     val senderList: Set<String> = emptySet(),
@@ -39,7 +46,7 @@ data class AnnouncementSettings(
 object AnnouncementSettingsPolicy {
     const val DEFAULT_ENABLED = true
     const val DEFAULT_ALLOW_SPEAKER = false
-    const val DEFAULT_DUCK_MUSIC = true
+    val DEFAULT_MUSIC_HANDLING: MusicHandlingMode = MusicHandlingMode.PAUSE
     val DEFAULT_SENDER_RULE_MODE: SenderRuleMode = SenderRuleMode.OFF
     const val DEFAULT_GROUP_ANNOUNCE = true
     const val DEFAULT_GROUP_MENTION_ONLY = false

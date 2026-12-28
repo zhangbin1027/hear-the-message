@@ -48,8 +48,7 @@ class AnnouncementSettingsRepository(context: Context) {
                     ),
                     allowSpeakerWhenNoEarphone = preferences[Keys.ALLOW_SPEAKER_NO_EARPHONE]
                         ?: AnnouncementSettingsPolicy.DEFAULT_ALLOW_SPEAKER,
-                    duckMusicWhileSpeaking = preferences[Keys.DUCK_MUSIC]
-                        ?: AnnouncementSettingsPolicy.DEFAULT_DUCK_MUSIC,
+                    musicHandling = parseMusicHandling(preferences[Keys.MUSIC_HANDLING]),
                     senderRuleMode = parseSenderRuleMode(preferences[Keys.SENDER_RULE_MODE]),
                     senderList = AnnouncementSettingsPolicy.sanitizeSenderList(
                         preferences[Keys.SENDER_LIST].orEmpty(),
@@ -110,9 +109,9 @@ class AnnouncementSettingsRepository(context: Context) {
         }
     }
 
-    suspend fun setDuckMusicWhileSpeaking(value: Boolean) {
+    suspend fun setMusicHandling(mode: MusicHandlingMode) {
         appContext.announcementSettingsDataStore.edit { preferences ->
-            preferences[Keys.DUCK_MUSIC] = value
+            preferences[Keys.MUSIC_HANDLING] = mode.name
         }
     }
 
@@ -173,6 +172,10 @@ class AnnouncementSettingsRepository(context: Context) {
         SenderRuleMode.entries.firstOrNull { it.name == raw }
             ?: AnnouncementSettingsPolicy.DEFAULT_SENDER_RULE_MODE
 
+    private fun parseMusicHandling(raw: String?): MusicHandlingMode =
+        MusicHandlingMode.entries.firstOrNull { it.name == raw }
+            ?: AnnouncementSettingsPolicy.DEFAULT_MUSIC_HANDLING
+
     private object Keys {
         val ENABLED = booleanPreferencesKey("enabled")
         val SPEECH_RATE = floatPreferencesKey("speech_rate")
@@ -181,7 +184,7 @@ class AnnouncementSettingsRepository(context: Context) {
         val QUIET_START = intPreferencesKey("quiet_start_minute")
         val QUIET_END = intPreferencesKey("quiet_end_minute")
         val ALLOW_SPEAKER_NO_EARPHONE = booleanPreferencesKey("allow_speaker_no_earphone")
-        val DUCK_MUSIC = booleanPreferencesKey("duck_music_while_speaking")
+        val MUSIC_HANDLING = stringPreferencesKey("music_handling_mode")
         val SENDER_RULE_MODE = stringPreferencesKey("sender_rule_mode")
         val SENDER_LIST = stringSetPreferencesKey("sender_list")
         val GROUP_ANNOUNCE = booleanPreferencesKey("group_announce_enabled")
