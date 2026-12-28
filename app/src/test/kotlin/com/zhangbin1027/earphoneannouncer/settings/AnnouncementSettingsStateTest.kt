@@ -35,7 +35,7 @@ class AnnouncementSettingsStateTest {
             allowSpeakerWhenNoEarphone = true,
             speechRate = 1.4f,
             cooldownMs = 12_000L,
-            duckMusicWhileSpeaking = false,
+            musicHandling = MusicHandlingMode.DUCK,
             senderRuleMode = SenderRuleMode.WHITELIST,
             senderList = setOf("张三"),
             groupChatRule = GroupChatRule(announceGroupMessages = true, mentionOnly = true, senderOnly = true),
@@ -48,7 +48,7 @@ class AnnouncementSettingsStateTest {
         assertTrue(state.allowSpeakerWhenNoEarphone)
         assertEquals(1.4f, snapshot.speechRate)
         assertEquals(12_000L, snapshot.cooldownMs)
-        assertFalse(snapshot.duckMusicWhileSpeaking)
+        assertEquals(MusicHandlingMode.DUCK, snapshot.musicHandling)
         assertEquals(SenderRuleMode.WHITELIST, snapshot.senderRuleMode)
         assertEquals(setOf("张三"), snapshot.senderList)
         assertTrue(snapshot.groupChatRule.mentionOnly)

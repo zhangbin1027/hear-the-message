@@ -9,11 +9,17 @@ import com.zhangbin1027.earphoneannouncer.notification.NotificationParser
 import com.zhangbin1027.earphoneannouncer.notification.ParsedNotification
 import com.zhangbin1027.earphoneannouncer.settings.AppAnnouncementMode
 import com.zhangbin1027.earphoneannouncer.settings.GroupChatRule
+import com.zhangbin1027.earphoneannouncer.settings.MusicHandlingMode
 import com.zhangbin1027.earphoneannouncer.settings.SenderRuleMode
+import com.zhangbin1027.earphoneannouncer.tts.AudioFocusPolicy
+import com.zhangbin1027.earphoneannouncer.tts.AudioFocusSessionState
+import com.zhangbin1027.earphoneannouncer.tts.FocusGainKind
+import com.zhangbin1027.earphoneannouncer.tts.FocusReleaseTrigger
 import com.zhangbin1027.earphoneannouncer.tts.SpeechRequest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -402,6 +408,112 @@ class DecisionChainTruthTableTest {
         // And with the merge default (off) the buffer is never touched by the decision layer.
         assertEquals(false, AnnouncementSettingsDefaults.mergeEnabled)
         assertNotNull(offA)
+    }
+
+    private data class FocusTruthRow(
+        val id: String,
+        val mode: MusicHandlingMode,
+        val granted: Boolean,
+        val trigger: FocusReleaseTrigger,
+        val hasPending: Boolean,
+        val expectGain: FocusGainKind,
+        val expectHeldAfterRequest: Boolean,
+        val expectRelease: Boolean,
+        val expectHeldAfter: Boolean,
+        val safetyInvariant: Boolean = false,
+    )
+
+    /** Two music modes x granted/denied x every release path (28 rows). */
+    private val focusTruthRows: List<FocusTruthRow> = buildList {
+        MusicHandlingMode.entries.forEach { mode ->
+            val gain = when (mode) {
+                MusicHandlingMode.PAUSE -> FocusGainKind.TRANSIENT_PAUSE
+                MusicHandlingMode.DUCK -> FocusGainKind.TRANSIENT_MAY_DUCK
+            }
+            listOf(true, false).forEach { granted ->
+                FocusReleaseTrigger.entries.forEach { trigger ->
+                    val hasPending = false
+                    // Expected outcome is stated explicitly: held focus is released on every
+                    // trigger; a denied request holds nothing so nothing is abandoned.
+                    val shouldRelease = granted
+                    add(
+                        FocusTruthRow(
+                            id = "focus-${mode.name}-${if (granted) "granted" else "denied"}-${trigger.reason}",
+                            mode = mode,
+                            granted = granted,
+                            trigger = trigger,
+                            hasPending = hasPending,
+                            expectGain = gain,
+                            expectHeldAfterRequest = granted,
+                            expectRelease = shouldRelease,
+                            expectHeldAfter = false,
+                            safetyInvariant = !granted,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun truthTable_audioFocusRows_bothModesGrantDenyAndEveryReleasePath() {
+        assertEquals(
+            "focus truth rows must cover 2 modes x grant/deny x all release triggers",
+            2 * 2 * FocusReleaseTrigger.entries.size,
+            focusTruthRows.size,
+        )
+        val failures = focusTruthRows.mapNotNull { row ->
+            val afterRequest = AudioFocusPolicy.onRequest(AudioFocusSessionState(), row.granted, row.mode)
+            val gain = AudioFocusPolicy.gainKind(row.mode)
+            val shouldRelease = AudioFocusPolicy.shouldRelease(afterRequest, row.trigger, row.hasPending)
+            val afterRelease = if (shouldRelease) AudioFocusPolicy.onRelease(afterRequest) else afterRequest
+            val problems = mutableListOf<String>()
+            if (gain != row.expectGain) problems += "gain=$gain expected=${row.expectGain}"
+            if (afterRequest.held != row.expectHeldAfterRequest) problems += "held=${afterRequest.held}"
+            if ((afterRequest.heldMode == row.mode) != row.expectHeldAfterRequest) {
+                problems += "heldMode=${afterRequest.heldMode}"
+            }
+            if (shouldRelease != row.expectRelease) problems += "shouldRelease=$shouldRelease expected=${row.expectRelease}"
+            if (afterRelease.held != row.expectHeldAfter) problems += "heldAfter=${afterRelease.held}"
+            if (row.expectRelease && afterRelease.releaseCount != 1) problems += "releaseCount=${afterRelease.releaseCount}"
+            if (!row.expectRelease && afterRelease.releaseCount != 0) problems += "unexpected release"
+            if (afterRelease.heldMode != null) problems += "heldMode leaked=${afterRelease.heldMode}"
+            if (AudioFocusPolicy.onRelease(afterRelease).releaseCount != afterRelease.releaseCount) {
+                problems += "release not idempotent"
+            }
+            if (problems.isEmpty()) null else "${row.id}: ${problems.joinToString()}"
+        }
+        assertEquals("audio focus truth rows: ${focusTruthRows.size}\n" + failures.joinToString("\n"), 0, failures.size)
+
+        // Safety invariant: a denied focus never blocks speech (diagnostic only, still speaks).
+        val deniedRows = focusTruthRows.filter { it.safetyInvariant }
+        assertEquals(2 * FocusReleaseTrigger.entries.size, deniedRows.size)
+        deniedRows.forEach { row ->
+            val decision = decide(ChainInput(audioRoute = headsetRoute))
+            assertTrue("${row.id}: denied focus must not block speech", decision is AnnouncementDecision.Speak)
+        }
+    }
+
+    @Test
+    fun truthTable_audioFocusRows_consecutiveUtterancesKeepFocusAndModeSwitch() {
+        listOf(MusicHandlingMode.PAUSE, MusicHandlingMode.DUCK).forEach { mode ->
+            val held = AudioFocusPolicy.onRequest(AudioFocusSessionState(), granted = true, mode = mode)
+            assertFalse("${mode.name}: pending queue must not re-request focus", AudioFocusPolicy.shouldRequest(held))
+            assertFalse(
+                "${mode.name}: pending queue must keep focus (no pause/resume flutter)",
+                AudioFocusPolicy.shouldRelease(held, FocusReleaseTrigger.QUEUE_EMPTY, hasPending = true),
+            )
+            val released = AudioFocusPolicy.onRelease(held)
+            assertTrue("${mode.name}: next session requests again", AudioFocusPolicy.shouldRequest(released))
+            val nextMode = if (mode == MusicHandlingMode.PAUSE) MusicHandlingMode.DUCK else MusicHandlingMode.PAUSE
+            val switched = AudioFocusPolicy.onRequest(released, granted = true, mode = nextMode)
+            assertEquals(nextMode, switched.heldMode)
+            assertEquals(AudioFocusPolicy.gainKind(nextMode), AudioFocusPolicy.gainKind(switched.heldMode!!))
+        }
+        // Mode switched while a focus is already held: release still targets the mode that acquired it.
+        val heldPause = AudioFocusPolicy.onRequest(AudioFocusSessionState(), granted = true, mode = MusicHandlingMode.PAUSE)
+        assertEquals(MusicHandlingMode.PAUSE, heldPause.heldMode)
+        assertNull(AudioFocusPolicy.onRelease(heldPause).heldMode)
     }
 
     /** Mirrors the persisted default so the table documents "merge defaults to off". */

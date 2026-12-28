@@ -39,6 +39,7 @@ import com.zhangbin1027.earphoneannouncer.settings.AnnouncementSettingsRepositor
 import com.zhangbin1027.earphoneannouncer.settings.AppAnnouncementMode
 import com.zhangbin1027.earphoneannouncer.settings.AppAnnouncementSettings
 import com.zhangbin1027.earphoneannouncer.settings.AppAnnouncementSettingsRepository
+import com.zhangbin1027.earphoneannouncer.settings.MusicHandlingMode
 import com.zhangbin1027.earphoneannouncer.ui.TAB_CONTENT_BOTTOM_PADDING_DP
 import com.zhangbin1027.earphoneannouncer.ui.displayName
 import com.zhangbin1027.earphoneannouncer.ui.launchSettingWrite
@@ -51,7 +52,7 @@ import com.zhangbin1027.earphoneannouncer.ui.theme.glassSwitchColors
 import com.zhangbin1027.earphoneannouncer.ui.uniformModeFor
 import java.util.Locale
 
-/** 03 播报: content range, speech rate, same-sender cooldown, quiet hours and ducking. */
+/** 03 播报: content range, speech rate, same-sender cooldown, quiet hours and music handling. */
 @Composable
 internal fun BroadcastScreen(
     settingsRepository: AnnouncementSettingsRepository,
@@ -119,8 +120,8 @@ internal fun BroadcastScreen(
             item(key = "broadcast-quiet-hours") {
                 QuietHoursCard(settings = settings, repository = settingsRepository)
             }
-            item(key = "broadcast-ducking") {
-                DuckingCard(settings = settings, repository = settingsRepository)
+            item(key = "broadcast-music") {
+                MusicHandlingCard(settings = settings, repository = settingsRepository)
             }
             item(key = "broadcast-merge") {
                 MergeCard(settings = settings, repository = settingsRepository)
@@ -274,49 +275,49 @@ private fun CooldownCard(
 }
 
 @Composable
-private fun DuckingCard(
+private fun MusicHandlingCard(
     settings: AnnouncementSettings,
     repository: AnnouncementSettingsRepository,
 ) {
     val scope = rememberCoroutineScope()
-    GlassCard(contentPadding = PaddingValues(horizontal = 18.dp, vertical = 4.dp)) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                Text(
-                    text = "音乐时降低音量",
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = GlassPalette.Ink,
-                )
-                Text(
-                    text = if (settings.duckMusicWhileSpeaking) {
-                        "播报时压低正在播放的音乐，播完自动恢复"
-                    } else {
-                        "已关闭：播报不改变音乐音量，音乐照常播放"
-                    },
-                    fontSize = 12.sp,
-                    lineHeight = 18.sp,
-                    color = GlassPalette.SecondaryText,
-                )
-            }
-            Switch(
-                checked = settings.duckMusicWhileSpeaking,
-                onCheckedChange = { enabled ->
-                    scope.launchSettingWrite {
-                        repository.setDuckMusicWhileSpeaking(enabled)
-                    }
+    GlassCard(contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = "音乐处理",
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = GlassPalette.Ink,
+            )
+            Text(
+                text = when (settings.musicHandling) {
+                    MusicHandlingMode.PAUSE ->
+                        "暂停音乐（默认）：播报时请求临时独占音频焦点，音乐暂停，播完/失败/超时自动恢复"
+                    MusicHandlingMode.DUCK ->
+                        "降低音量：播报时压低音乐音量（ducking），播完自动恢复"
                 },
-                colors = glassSwitchColors(),
+                fontSize = 12.sp,
+                lineHeight = 18.sp,
+                color = GlassPalette.SecondaryText,
             )
         }
+        Spacer(Modifier.height(12.dp))
+        GlassSegmentedControl(
+            options = listOf("暂停音乐", "降低音量"),
+            selectedIndex = settings.musicHandling.ordinal,
+            enabled = true,
+            onSelect = { index ->
+                scope.launchSettingWrite {
+                    repository.setMusicHandling(MusicHandlingMode.entries[index])
+                }
+            },
+        )
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = "连续多条播报期间只请求一次焦点，队列播完才恢复音乐；焦点被拒时照常播报并记诊断。",
+            fontSize = 12.sp,
+            lineHeight = 18.sp,
+            color = GlassPalette.SecondaryText,
+        )
     }
 }
 
