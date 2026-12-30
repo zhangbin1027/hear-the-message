@@ -55,9 +55,9 @@ jobs:
 
   signed-release:
     needs: verify
-    # Only repository pushes (branches/tags) can access signing secrets. pull_request events
-    # (including fork PRs) never run this job, so fork PRs cannot reach signing secrets.
-    if: github.event_name == 'push'
+    # Signing secrets are only available to main-branch pushes and tag pushes in this repository.
+    # Feature-branch pushes, pull_request events (including fork PRs) never run this job.
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
