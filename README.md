@@ -133,7 +133,7 @@ scripts\verify.bat -JavaHome "C:\path\to\jdk-17" -AndroidHome "C:\path\to\Androi
 - 只想跳过 lint 调试脚本时可用 `-SkipLint`，正式提交前请完整运行。
 - 门禁不会读取、生成或上传任何 release 签名材料；`keystore.properties` 与 `*.jks` 始终只在本机、已被 `.gitignore` 排除。
 
-**GitHub Actions（`.github/workflows/build.yml`）**：`push`（任意分支 / tag）与 `pull_request` 自动运行 `testDebugUnitTest lintDebug assembleDebug` 与 Manifest 无 `INTERNET` 守卫，并上传 debug APK 构建产物（runner 临时 debug keystore）。`push`（分支 / tag）还会运行 `assembleRelease` 并上传**未签名** release APK（CI 无 `keystore.properties`，AGP 产出 `app-release-unsigned.apk`；工作流校验其未签名且无签名材料）。CI 不做签名、不发布，不存在也不引用任何签名密钥/仓库 Secret。
+**GitHub Actions（`.github/workflows/build.yml`）**：`push`（任意分支 / tag）与 `pull_request` 自动运行 `testDebugUnitTest lintDebug assembleDebug` 与 Manifest 无 `INTERNET` 守卫，并上传 debug APK 构建产物（runner 临时 debug keystore）。`push`（分支 / tag）还会运行 `assembleRelease` 并上传**未签名** release APK（CI 无 `keystore.properties`，AGP 产出 `app-release-unsigned.apk`；工作流校验其未签名且无签名材料）。`push`（分支 / tag）另有 `signed-release` job：仅从仓库 GitHub Secrets 读取签名材料，在 runner 临时目录解码 keystore 完成签名构建、`apksigner verify` 校验后上传已签名 release APK artifact，并在结束时清理临时签名文件；该 job 仅在 `push` 时运行，`pull_request`（含 fork PR）不运行、无法接触签名 Secrets。仓库、PR、日志与构建产物中均不含签名密钥/密码。
 
 ### 生成签名密钥（仅本地，绝不提交）
 

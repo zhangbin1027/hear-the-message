@@ -7,12 +7,16 @@ plugins {
 }
 
 // Local release signing only. keystore.properties and the keystore live outside git (see .gitignore).
+// CI passes signing material through environment variables populated from GitHub Secrets so no
+// password file is ever written into the workspace.
 val keystorePropertiesFile = rootProject.file("keystore.properties")
 val keystoreProperties = Properties().apply {
     if (keystorePropertiesFile.exists()) {
         keystorePropertiesFile.inputStream().use { load(it) }
     }
 }
+val envKeystorePath = System.getenv("EARPHONE_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+val hasLocalKeystore = keystorePropertiesFile.exists()
 
 android {
     namespace = "com.zhangbin1027.earphoneannouncer"
@@ -32,12 +36,19 @@ android {
     }
 
     signingConfigs {
-        if (keystorePropertiesFile.exists()) {
+        if (hasLocalKeystore || envKeystorePath != null) {
             create("release") {
-                storeFile = rootProject.file(keystoreProperties.getProperty("storeFile"))
-                storePassword = keystoreProperties.getProperty("storePassword")
-                keyAlias = keystoreProperties.getProperty("keyAlias")
-                keyPassword = keystoreProperties.getProperty("keyPassword")
+                if (envKeystorePath != null) {
+                    storeFile = file(envKeystorePath)
+                    storePassword = System.getenv("EARPHONE_KEYSTORE_PASSWORD").orEmpty()
+                    keyAlias = System.getenv("EARPHONE_KEY_ALIAS").orEmpty()
+                    keyPassword = System.getenv("EARPHONE_KEY_PASSWORD").orEmpty()
+                } else {
+                    storeFile = rootProject.file(keystoreProperties.getProperty("storeFile"))
+                    storePassword = keystoreProperties.getProperty("storePassword")
+                    keyAlias = keystoreProperties.getProperty("keyAlias")
+                    keyPassword = keystoreProperties.getProperty("keyPassword")
+                }
             }
         }
     }
