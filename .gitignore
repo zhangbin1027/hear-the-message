@@ -13,3 +13,11 @@ keystore.properties
 *.jks
 *.keystore
 /keys/
+
+# Additional local secrets / build caches
+*.p12
+*.pfx
+*.pem
+.env*
+.kotlin/
+*.key

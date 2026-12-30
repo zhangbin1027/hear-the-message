@@ -1,0 +1,16 @@
+Earphone Announcer (听见消息)
+Copyright 2026 Earphone Announcer contributors
+
+This product includes software developed by third parties:
+
+- AndroidX libraries (androidx.core:core-ktx, androidx.activity:activity-compose,
+  androidx.compose.*, androidx.datastore:datastore-preferences)
+  Copyright The Android Open Source Project, licensed under the Apache License, Version 2.0.
+- Kotlin and kotlinx.coroutines
+  Copyright JetBrains s.r.o., licensed under the Apache License, Version 2.0.
+- Gradle wrapper
+  Copyright the original authors, licensed under the Apache License, Version 2.0.
+- JUnit 4 (test only)
+  Copyright JUnit contributors, licensed under the Eclipse Public License 1.0.
+
+See the respective project repositories for full license texts.
