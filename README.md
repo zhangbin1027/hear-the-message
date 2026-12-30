@@ -133,7 +133,7 @@ scripts\verify.bat -JavaHome "C:\path\to\jdk-17" -AndroidHome "C:\path\to\Androi
 - 只想跳过 lint 调试脚本时可用 `-SkipLint`，正式提交前请完整运行。
 - 门禁不会读取、生成或上传任何 release 签名材料；`keystore.properties` 与 `*.jks` 始终只在本机、已被 `.gitignore` 排除。
 
-**GitHub Actions（`.github/workflows/build.yml`）**：`push`（任意分支）与 `pull_request` 自动运行 `testDebugUnitTest lintDebug assembleDebug`（不跑 `assembleRelease`、不做签名、不发布），并额外做一次 Manifest 无 `INTERNET` 守卫；仅上传 debug APK 作为构建产物（使用 runner 临时 debug keystore）。CI 中不存在也不引用任何签名密钥/仓库 Secret。
+**GitHub Actions（`.github/workflows/build.yml`）**：`push`（任意分支 / tag）与 `pull_request` 自动运行 `testDebugUnitTest lintDebug assembleDebug` 与 Manifest 无 `INTERNET` 守卫，并上传 debug APK 构建产物（runner 临时 debug keystore）。`push`（分支 / tag）还会运行 `assembleRelease` 并上传**未签名** release APK（CI 无 `keystore.properties`，AGP 产出 `app-release-unsigned.apk`；工作流校验其未签名且无签名材料）。CI 不做签名、不发布，不存在也不引用任何签名密钥/仓库 Secret。
 
 ### 生成签名密钥（仅本地，绝不提交）
 
